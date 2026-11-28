@@ -31,10 +31,12 @@ const InventoryCard = memo(function InventoryCard({ item, tab, config, busy, onO
  const recommendation = tab === 'live' ? recommendedInventoryPrice(item) : null;
  const meta = inventoryCardMetadata(item, config);
  const image = preferredStudioImage(item.media, item.attributes);
+ const packCode=String(item.attributes?.pack_code??'').trim().toUpperCase();
  return <Pressable accessibilityRole="button" accessibilityLabel={`Open ${item.canonical_title}`} onPress={onOpen} style={({pressed}) => [s.card, { borderLeftColor: color }, pressed ? s.pressed : null]}>
   {image ? <ItemImage uri={image} contentFit="cover" transition={150} style={s.thumb}/> : <View style={s.thumb}><MaterialIcons name={config.icon as any} size={24} color={color}/></View>}
   <View style={s.flex}>
    {item.inventoryId ? <Text style={[s.reference, { color }]}>{item.inventoryId}</Text> : null}
+   {packCode ? <Text style={[s.reference, { color }]}>PACK {packCode}</Text> : null}
    <Text style={s.itemTitle} numberOfLines={2}>{item.canonical_title || 'Untitled'}</Text>
    {meta ? <Text style={s.sub} numberOfLines={1}>{meta}</Text> : null}
    {item.attributes?._photo_pipeline && item.attributes._photo_pipeline.status !== 'complete' ? <Text accessibilityRole="alert" style={[s.sub, { color: Colors.warning }]}>Photos need retry · open this saved item</Text> : null}

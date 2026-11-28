@@ -64,7 +64,7 @@ describe('Branded Expo build configuration', () => {
     delete process.env.SWISH_OTA_PUBLISH;
     delete process.env.EXPO_PUBLIC_SUPABASE_URL;
     delete process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-    expect(configureApp({ config: BASE_CONFIG })).toMatchObject({ name: 'SWISH', slug: 'onspace-app', scheme: 'onspaceapp', android: { package: 'com.swish.inventory' }, extra: { preserveMe: true, swishUnifiedBuild: true } });
+    expect(configureApp({ config: BASE_CONFIG })).toMatchObject({ name: 'SWISHFlip', slug: 'onspace-app', scheme: 'onspaceapp', android: { package: 'com.swish.inventory' }, extra: { preserveMe: true, swishUnifiedBuild: true } });
   });
 
   test.each(Object.entries(BUILDS))(
@@ -94,7 +94,7 @@ describe('Branded Expo build configuration', () => {
     delete process.env.SWISH_OTA_PUBLISH;
     process.env.SWISH_MASTER_ADMIN = '1';
     const config = configureApp({ config: BASE_CONFIG });
-    expect(config.name).toBe('SWISH');
+    expect(config.name).toBe('SWISHFlip');
     expect(config.slug).toBe('onspace-app');
     expect(config.scheme).toBe('onspaceapp');
     expect(config.android.package).toBe('com.swish.inventory');

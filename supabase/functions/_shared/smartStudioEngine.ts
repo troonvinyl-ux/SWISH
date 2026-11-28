@@ -58,19 +58,27 @@ export function readStudioMetadata(bytes:Uint8Array):Omit<StudioResult,'original
 }
 export interface StudioServerConfig {provider:'BackgroundErase';format:'png';channels:'rgba';size:'full';crop:false;despill:false;coinPresentationVersion:string}
 export function studioServerConfig():StudioServerConfig {return {provider:'BackgroundErase',format:'png',channels:'rgba',size:'full',crop:false,despill:false,coinPresentationVersion:COIN_PRESENTATION_VERSION};}
-/** Translate every nonzero-alpha provider pixel onto a square white canvas; no resizing or rim reconstruction. */
+/** Crop to the visible item, then fill a consistent square from those retained pixels with an 8% safety margin. The original remains untouched; no relighting, restoration or rim reconstruction is used. */
 export function centeredWhiteCoinRaster(cutout:StudioRaster):StudioRaster {
  if(!Number.isInteger(cutout.width)||!Number.isInteger(cutout.height)||cutout.width<1||cutout.height<1||cutout.data.length!==cutout.width*cutout.height*4)throw new Error('Invalid coin cutout.');
- const side=Math.max(cutout.width,cutout.height);
- if(side*side>3_000_000)throw new Error('Coin presentation exceeds the raster budget. Original retained.');
  let left=cutout.width,top=cutout.height,right=-1,bottom=-1;
  for(let y=0;y<cutout.height;y++)for(let x=0;x<cutout.width;x++)if(cutout.data[(y*cutout.width+x)*4+3]>0){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
  if(right<left||bottom<top)throw new Error('Coin cutout is empty. Original retained.');
- const dx=Math.floor((side-(right-left+1))/2),dy=Math.floor((side-(bottom-top+1))/2);
+ const side=1600,margin=0.08,sourceWidth=right-left+1,sourceHeight=bottom-top+1;
+ const scale=side*(1-margin*2)/Math.max(sourceWidth,sourceHeight);
+ const targetWidth=Math.max(1,Math.round(sourceWidth*scale)),targetHeight=Math.max(1,Math.round(sourceHeight*scale));
+ const dx=Math.floor((side-targetWidth)/2),dy=Math.floor((side-targetHeight)/2);
  const data=new Uint8Array(side*side*4);data.fill(255);
- for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
-  const src=(y*cutout.width+x)*4,dst=((dy+y-top)*side+dx+x-left)*4,alpha=cutout.data[src+3]/255;
-  for(let channel=0;channel<3;channel++)data[dst+channel]=Math.round(cutout.data[src+channel]*alpha+255*(1-alpha));
+ for(let y=0;y<targetHeight;y++)for(let x=0;x<targetWidth;x++){
+  const sourceX=left+(x+.5)/scale-.5,sourceY=top+(y+.5)/scale-.5;
+  const x0=Math.max(left,Math.min(right,Math.floor(sourceX))),x1=Math.max(left,Math.min(right,x0+1));
+  const y0=Math.max(top,Math.min(bottom,Math.floor(sourceY))),y1=Math.max(top,Math.min(bottom,y0+1));
+  const wx=Math.max(0,Math.min(1,sourceX-x0)),wy=Math.max(0,Math.min(1,sourceY-y0));
+  const samples:[[number,number,number],[number,number,number],[number,number,number],[number,number,number]]=[[x0,y0,(1-wx)*(1-wy)],[x1,y0,wx*(1-wy)],[x0,y1,(1-wx)*wy],[x1,y1,wx*wy]];
+  let alpha=0,red=0,green=0,blue=0;
+  for(const [sx,sy,weight] of samples){const src=(sy*cutout.width+sx)*4,a=cutout.data[src+3]/255*weight;alpha+=a;red+=cutout.data[src]*a;green+=cutout.data[src+1]*a;blue+=cutout.data[src+2]*a;}
+  const dst=((dy+y)*side+dx+x)*4;
+  if(alpha>0){data[dst]=Math.round(red+255*(1-alpha));data[dst+1]=Math.round(green+255*(1-alpha));data[dst+2]=Math.round(blue+255*(1-alpha));}
  }
  return {width:side,height:side,data};
 }
@@ -88,10 +96,10 @@ export async function processStudioCopy(imageDataUrl:string,nicheId:string,_angl
  let output:StudioRaster;try{output=decodeStudioRaster(png);}catch{throw new BackgroundEraseError('BACKGROUND_ERASE_INVALID_OUTPUT',502,'BackgroundErase: returned image could not be validated; original retained.');}
  const checks=validateBackgroundEraseRaster(source,output);
  if(!Object.values(checks).every(Boolean))throw new BackgroundEraseError('BACKGROUND_ERASE_OUTPUT_REVIEW',422,'BackgroundErase: output is empty, opaque or has changed dimensions; original retained.');
- const result:Omit<StudioResult,'originalUri'>={version:SMART_STUDIO_VERSION,status:'ready',confidence:0,warnings:['BackgroundErase cutout. Check product edges, defects and lettering against the original before listing.'],quality:{sourcePixelsOnly:false,method:'backgrounderase',provider:'BackgroundErase',checks,completeness:'not_assessed',boundary:'Provider alpha segmentation; manually review fine edges',detailCheck:'PNG and dimensions checked; no AI reconstruction or pixel-fidelity certification',background:'transparent'}};
+ const result:Omit<StudioResult,'originalUri'>={version:SMART_STUDIO_VERSION,status:'ready',confidence:0,warnings:['BackgroundErase cutout. Check product edges, defects and lettering against the original before listing.'],quality:{sourcePixelsOnly:false,method:'backgrounderase',provider:'BackgroundErase',presentationVersion:COIN_PRESENTATION_VERSION,checks,completeness:'not_assessed',boundary:'Provider alpha segmentation; manually review fine edges',detailCheck:'PNG and dimensions checked; no AI reconstruction or pixel-fidelity certification',background:'transparent'}};
  if(nicheId==='coins'){
   const presentation=centeredWhiteCoinRaster(output);
-  result.quality={...result.quality,background:'white_centered',detailCheck:'Provider cutout translated onto white without resizing, relighting or reconstruction; review against original'};
+  result.quality={...result.quality,background:'white_centered',detailCheck:'The transparent canvas is cropped to the complete provider cutout, then its retained pixels are resampled into a 1600px square with 8% margins. No relighting, restoration or reconstruction is used; review against original'};
   return {result,image:pngAt72Dpi(encodeStudioPng(presentation))};
  }
  return {result,image:png};

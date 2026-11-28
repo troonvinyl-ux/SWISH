@@ -666,7 +666,8 @@ describe('Mutation tenant guard', () => {
     const publish = fs.readFileSync(path.resolve(__dirname, '../../supabase/functions/swish-ebay-list/index.ts'), 'utf8');
     const orders = fs.readFileSync(path.resolve(__dirname, '../../supabase/functions/swish-ebay-orders/index.ts'), 'utf8');
     const sync = fs.readFileSync(path.resolve(__dirname, '../../supabase/functions/swish-ebay-sync/index.ts'), 'utf8');
-    expect(publish).toContain("rpc('swish_transition_item'");
+    expect(publish).toContain("rpc('swish_claim_listing_publish'");
+    expect(publish).toContain("rpc('swish_apply_ebay_listing_status'");
     expect(publish).not.toContain(".from('items').update({\n        status: 'listed'");
     expect(orders).toContain("rpc('swish_ingest_ebay_order_line'");
     expect(orders).not.toContain(".from('items').update({status:'sold'");

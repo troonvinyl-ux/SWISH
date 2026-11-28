@@ -8,7 +8,7 @@ import { prepareObjectImage } from './sharedImagePreparationService';
 import { saveExistingStudioImage } from './smartStudioStorageService';
 
 export interface ExistingStudioOutcome {item:Item|null;studio:StudioResult|null;reused:boolean;error:string|null}
-export interface ExistingStudioRequest {tenantId:string;nicheId:string;itemId:string;userId:string;originalUri:string;signal?:AbortSignal}
+export interface ExistingStudioRequest {tenantId:string;nicheId:string;itemId:string;userId:string;originalUri:string;signal?:AbortSignal;force?:boolean}
 function studioEntries(item:Item):Array<[string,StudioResult]> {
  const entries=item.attributes?._smart_studio_images;
  return entries&&typeof entries==='object'&&!Array.isArray(entries)?Object.entries(entries) as Array<[string,StudioResult]>:[];
@@ -37,7 +37,7 @@ async function worker(options:ExistingStudioRequest,signal:AbortSignal):Promise<
  const item=mapItem(read.data);
  if(!existingOriginalPhotos(item).includes(originalUri))throw new Error('Select an original photo already attached to this item.');
  const previous=existingStudioResult(item,originalUri);
- if(previous)return {item,studio:previous,reused:true,error:null};
+ if(previous&&!options.force)return {item,studio:previous,reused:true,error:null};
  // Do not infer a side from media order: the seller may have reordered originals.
  const studio=await prepareObjectImage({original:{uri:originalUri},tenantId,nicheId,angle:'unspecified',signal});check(signal);
  if(!studio.enhancedUri||studio.status==='fallback')return {item:null,studio,reused:false,error:studio.warnings.join(' ')||'Studio could not prepare this photo; original retained.'};

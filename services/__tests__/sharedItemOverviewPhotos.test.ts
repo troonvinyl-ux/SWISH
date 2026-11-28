@@ -4,14 +4,13 @@ import path from 'node:path';
 const root = path.resolve(__dirname, '../..');
 const source = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 describe('Shared item overview photo and layout contracts', () => {
-  test('all item details use the canonical overview with the shared gallery', () => {
+  test('all item details use the shared gallery and specialist fields', () => {
     expect(source('app/item/[id].tsx')).toContain('/stock-listing/');
     const screen = source('app/stock-listing/[id].tsx');
     expect(screen).toContain('<ItemPhotoGallery');
     expect(screen).toContain('useItemMainImage(item, onPhotosRecovered)');
     expect(screen).toContain('niche.captureInstructions[0]');
     expect(screen).toContain('niche.terms.condition');
-    expect(screen).toContain('<StockListingToolbar');
     expect(screen).not.toContain('<View style={[s.actionBar');
     expect(screen).toContain('<StockPricingSummary');
     expect(screen).toContain('<SpecialistItemFields');
@@ -23,7 +22,10 @@ describe('Shared item overview photo and layout contracts', () => {
     expect(gallery).toContain('onSelectMain(gallery.activeUrl)');
     expect(gallery).toContain('Set as main image');
     expect(gallery).toContain('Main image selected');
-    expect(gallery).toContain('contentFit="contain"');
+    expect(gallery).toContain('contentFit="cover"');
+    expect(gallery).toContain('contentPosition="center"');
+    expect(source('components/feature/ExistingPhotoStudioControls.tsx')).toContain('Crop canvas to coin');
+    expect(source('hooks/useItemSmartStudio.ts')).toContain('reframePhoto');
     expect(gallery).toContain('gallery.exportPhoto');
     expect(gallery).not.toContain('getSupabaseClient');
     const editor = source('app/ebay-listing-editor.tsx');

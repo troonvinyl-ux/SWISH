@@ -13,7 +13,7 @@ export const ExistingPhotoStudioControls=memo(function ExistingPhotoStudioContro
    {studio.busy?<ActivityIndicator color={accent}/>:<MaterialIcons name={result?'check':'layers-clear'} size={20} color={accent}/>}
    <Text style={[s.label,{color:accent}]}>{studio.busy?'Removing background…':result?'BG ready':'BG-remove'}</Text>
   </Pressable>
-  {studio.busy?<Pressable accessibilityRole="button" onPress={studio.cancel} style={({pressed})=>[s.button,pressed?s.pressed:null]}><Text style={s.label}>Cancel</Text></Pressable>:null}
+  {result?<Pressable disabled={disabled||studio.busy} accessibilityRole="button" accessibilityLabel="Crop the canvas tightly around this coin" onPress={()=>{void studio.reframePhoto(originalUri);}} style={({pressed})=>[s.button,pressed?s.pressed:null]}><MaterialIcons name="crop-free" size={20} color={accent}/><Text style={s.label}>Crop canvas to coin</Text></Pressable>:null}\n  {studio.busy?<Pressable accessibilityRole="button" onPress={studio.cancel} style={({pressed})=>[s.button,pressed?s.pressed:null]}><Text style={s.label}>Cancel</Text></Pressable>:null}
   {studio.error?<View style={s.errorRow}><MaterialIcons name="error-outline" size={20} color={Colors.warning}/><Text accessibilityRole="alert" style={s.error}>{studio.error}</Text></View>:null}
   <Text style={s.note}>Original retained. eBay changes only after you select photos and confirm the listing.</Text>
  </View>;

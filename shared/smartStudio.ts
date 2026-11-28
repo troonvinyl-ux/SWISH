@@ -1,7 +1,7 @@
 // Dependency-free Smart Studio geometry and pixel protection contract.
 // Mirrored byte-for-byte into the deployable Edge directory; no React or secrets.
 export const SMART_STUDIO_VERSION = 'backgrounderase-3.0.0';
-export const COIN_PRESENTATION_VERSION = 'coin-white-centered-v1';
+export const COIN_PRESENTATION_VERSION = 'coin-white-centered-v2-fill-canvas';
 /** Only coins spend background-removal credits automatically; all other niches require a tap. */
 export function shouldAutoRemoveBackground(nicheId?: string): boolean { return nicheId === 'coins'; }
 export const BACKGROUND_ERASE_CHECKS = ['validPng','dimensionsUnchanged','foregroundPresent','transparencyPresent'] as const;
@@ -24,7 +24,7 @@ export interface StudioResult {
  detection?: StudioDetection; transform?: StudioTransform; confidence: number;
  warnings: string[]; quality: { sourcePixelsOnly: boolean; completeness: string;
   boundary: string; detailCheck: string; background: string; sharpness?: number; exposureGain?: number;
-  method?: 'ai_cutout' | 'backgrounderase'; provider?: 'BackgroundErase'; fidelityPassed?: boolean; checks?: Record<string, boolean>; };
+  method?: 'ai_cutout' | 'backgrounderase'; provider?: 'BackgroundErase'; presentationVersion?: string; fidelityPassed?: boolean; checks?: Record<string, boolean>; };
 }
 export interface StudioRaster { width: number; height: number; data: Uint8Array }
 export function studioProfile(niche: string): string {
