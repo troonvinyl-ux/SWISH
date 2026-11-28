@@ -51,7 +51,7 @@ test('the count RPC scopes slim rows before deduplicating listings and evaluatin
 test('Quick List is below the safe area; embedded dashboards do not reserve a second top inset', () => {
   const shell = read('components/feature/ModuleHome.tsx');
   expect(shell).toContain("<SafeAreaView edges={['top']} style={s.screen}>");
-  expect(shell).toContain('<StatusBar style="dark" />');
+  expect(shell).toContain('<StatusBar style="light" />');
   expect(shell).toContain('<View style={s.quickCopy}>');
   expect(shell).toContain('<Collectibles embedded/>');
   expect(shell).toContain('<Dashboard nicheId={nicheId} embedded/>');
