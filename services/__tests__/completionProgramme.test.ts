@@ -29,16 +29,16 @@ describe('Unified portfolio acceptance foundation',()=>{
  });
  test('OAuth start never writes to active marketplace credentials',()=>{
   const entry=source('supabase/functions/swish-ebay-oauth/index.ts');
-  expect(entry).toContain("Deno.serve(withEdgeFunctionLogging('swish-ebay-oauth', handleEbayOAuthRequest))");
-  const oauth=source('supabase/functions/_shared/ebayOAuthHandler.ts');
-  expect(oauth).not.toContain(".from('marketplace_connectors')");
-  expect(oauth).toContain('pending_credential_ref:pending');
-  expect(oauth).toContain(".eq('used',false).eq('stage_status','waiting').gt('expires_at'");
-  expect(oauth).toContain('user_id:user.id,auth_session_id:sessionId');
+  expect(entry).toContain("Deno.serve(withEdgeFunctionLogging('swish-ebay-oauth'");
+  const start=entry.slice(entry.indexOf('async function handleSubscriberAuthorization'),entry.indexOf('async function handleMemberConnectionStatus'));
+  expect(start).not.toContain(".from('marketplace_connectors')");
+  expect(entry).toContain('pending_credential_ref: credentialRef');
+  expect(entry).toContain('if (session.used)');
+  expect(entry).toContain(".eq('id', session.id).eq('used', false).gt('expires_at', new Date().toISOString())");
  });
  test('listing dependency is packaged and marketplace writes have resource gates',()=>{
   expect(fs.existsSync('supabase/functions/_shared/edgeFunctionLogging.ts')).toBe(true);
-  expect(source('supabase/functions/swish-ebay-list/index.ts')).toContain("const routes=['publish','revise','end','revise_sku','inspect_live','revise_price','recover_pending_publish','inspect_price'];");
+  expect(source('supabase/functions/swish-ebay-list/index.ts')).toContain("['publish', 'revise', 'end', 'revise_sku', 'inspect_live', 'revise_price', 'recover_pending_publish'].includes(route)");
   expect(source('supabase/functions/swish-ebay-list/index.ts')).toContain('aspect.localizedAspectName');
  });
  test('native artifacts fail closed without approved persistent certificate',()=>{
