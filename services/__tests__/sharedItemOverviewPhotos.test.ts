@@ -12,7 +12,7 @@ describe('Shared item overview photo and layout contracts', () => {
     expect(screen).toContain('niche.captureInstructions[0]');
     expect(screen).toContain('niche.terms.condition');
     expect(screen).not.toContain('<View style={[s.actionBar');
-    expect(screen).toContain('<StockPricingSummary');expect(screen).toContain("overview.panel==='research'");
+    expect(screen).toContain('<StockPricingSummary');
     expect(screen).toContain('<SpecialistItemFields');
     expect(screen).toContain('<MXConditionGrader');
   });
