@@ -23,7 +23,7 @@ describe('Shared item overview photo and layout contracts', () => {
     expect(gallery).toContain('onSelectMain(gallery.activeUrl)');
     expect(gallery).toContain('Set as main image');
     expect(gallery).toContain('Main image selected');
-    expect(gallery).toContain('contentFit="contain"');
+    expect(gallery).toContain('contentFit="cover"');\n    expect(gallery).toContain('contentPosition="center"');\n    expect(source('components/feature/ExistingPhotoStudioControls.tsx')).toContain('Crop canvas to coin');\n    expect(source('hooks/useItemSmartStudio.ts')).toContain('reframePhoto');
     expect(gallery).toContain('gallery.exportPhoto');
     expect(gallery).not.toContain('getSupabaseClient');
     const editor = source('app/ebay-listing-editor.tsx');
