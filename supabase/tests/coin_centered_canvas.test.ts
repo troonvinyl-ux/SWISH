@@ -26,5 +26,5 @@ Deno.test('faint provider halos and opaque white canvas pixels do not shrink the
  // The foreground is taller than it is wide. It must fill the limiting
  // dimension with the safety margin while retaining that aspect ratio — never
  // stretch a coin simply to touch every side of the square.
- assert(left>=197&&left<=199);assert(top>=127&&top<=129);assert(right>=1400&&right<=1402);assert(bottom>=1470&&bottom<=1472);
+ assert(left>=249&&left<=251);assert(top>=127&&top<=129);assert(right>=1348&&right<=1350);assert(bottom>=1470&&bottom<=1472);
 });
