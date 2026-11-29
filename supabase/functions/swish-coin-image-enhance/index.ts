@@ -4,7 +4,7 @@ import { withEdgeFunctionLogging } from '../_shared/edgeFunctionLogging.ts';
 import { serveModule } from '../_shared/moduleScope.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
-import { SMART_STUDIO_VERSION, studioImageIsUsable, type StudioResult } from '../_shared/smartStudio.ts';
+import { SMART_STUDIO_VERSION, COIN_PRESENTATION_VERSION, studioImageIsUsable, type StudioResult } from '../_shared/smartStudio.ts';
 import { imageBytes, studioHash, processStudioCopy, readStudioMetadata, studioServerConfig, attachStudioMetadata } from '../_shared/smartStudioEngine.ts';
 import { BackgroundEraseError } from '../_shared/backgroundEraseService.ts';
 const jsonResponse=(body:Record<string,unknown>,status=200)=>new Response(JSON.stringify(body),{status,headers:{...corsHeaders,'Content-Type':'application/json'}});
@@ -24,7 +24,7 @@ serveModule(withEdgeFunctionLogging('swish-coin-image-enhance', async req=>{
   if(typeof tenantId!=='string'||typeof nicheId!=='string')return jsonResponse({error:'Verified module scope required.'},403);
   const sourceHash=await studioHash(imageBytes(imageDataUrl));const config=studioServerConfig();
   // No angle, hints, key values or extra images: one cutout per source copy in this user/module scope.
-  const cacheKey=await studioHash(new TextEncoder().encode(JSON.stringify({version:SMART_STUDIO_VERSION,sourceHash,nicheId,config})));
+  const presentation=nicheId==='coins'?COIN_PRESENTATION_VERSION:'transparent';const cacheKey=await studioHash(new TextEncoder().encode(JSON.stringify({version:SMART_STUDIO_VERSION,presentation,sourceHash,nicheId,config})));
   const prefix=`${tenantId}/studio/${user.id}/${nicheId}/${cacheKey}`;
   // Server-only writes; no user Authorization header on the service-role storage client.
   const admin=createClient(Deno.env.get('SUPABASE_URL')??'',Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??'',{auth:{persistSession:false}});
