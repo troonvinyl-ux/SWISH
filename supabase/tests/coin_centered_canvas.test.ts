@@ -23,5 +23,8 @@ Deno.test('faint provider halos and opaque white canvas pixels do not shrink the
  for(let y=38;y<82;y++)for(let x=42;x<78;x++){const at=(y*width+x)*4;data[at]=90;data[at+1]=100;data[at+2]=110;data[at+3]=255;}
  const out=centeredWhiteCoinRaster({width,height,data});let left=out.width,top=out.height,right=-1,bottom=-1;
  for(let y=0;y<out.height;y++)for(let x=0;x<out.width;x++){const at=(y*out.width+x)*4;if(out.data[at]!==255||out.data[at+1]!==255||out.data[at+2]!==255){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}}
- assert(left>=127&&left<=129);assert(top>=127&&top<=129);assert(right>=1470&&right<=1472);assert(bottom>=1470&&bottom<=1472);
+ // The foreground is taller than it is wide. It must fill the limiting
+ // dimension with the safety margin while retaining that aspect ratio — never
+ // stretch a coin simply to touch every side of the square.
+ assert(left>=197&&left<=199);assert(top>=127&&top<=129);assert(right>=1400&&right<=1402);assert(bottom>=1470&&bottom<=1472);
 });
