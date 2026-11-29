@@ -148,6 +148,24 @@ function xmlEscape(s: string): string {
     .replace(/'/g, '&apos;');
 }
 
+// eBay calls its seller-side stock reference a SKU / Custom Label. Coins use a
+// compact, stable code so a sale can be matched to the physical coin pack.
+const COIN_REFERENCE_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,11}$/;
+function normaliseCoinReference(value: unknown): string {
+  return String(value ?? '').trim().toUpperCase()
+    .replace(/[\\s_]+/g, '-')
+    .replace(/[^A-Z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 12);
+}
+function coinEbayReference(value: unknown, itemId: unknown): string {
+  const requested = normaliseCoinReference(value);
+  if (COIN_REFERENCE_PATTERN.test(requested)) return requested;
+  const compactId = String(itemId ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 8).toUpperCase();
+  return compactId ? `C-${compactId}` : '';
+}
+
 // ── Security: Verify JWT and tenant membership ────────────────────────────────
 
 const INTERNAL_SECRET = Deno.env.get('SWISH_INTERNAL_SECRET') ?? '';
@@ -1999,8 +2017,7 @@ async function handleRequest(req: Request): Promise<Response> {
   if (route === 'revise_sku') {
     const { listingId, sku: requestedSku, externalListingId: requestedExternalListingId } = body;
     if (!listingId) return jsonResponse({ success: false, error: 'listingId required' }, 400);
-    const sku = String(requestedSku ?? '').trim().slice(0, 50);
-    if (!sku) return jsonResponse({ success: false, error: 'SKU is required.' }, 400);
+    if (!String(requestedSku ?? '').trim()) return jsonResponse({ success: false, error: 'SKU is required.' }, 400);
 
     // Resolve IDs from a tenant-owned SWISH listing; never trust client IDs for API writes.
     const { data: ownedListing, error: ownedListingError } = await supabase
@@ -2024,12 +2041,29 @@ async function handleRequest(req: Request): Promise<Response> {
 
     const { data: ownedItem, error: ownedItemError } = await supabase
       .from('items')
-      .select('id')
+      .select('id, specialist_id, attributes')
       .eq('id', itemId)
       .eq('tenant_id', tenantId)
       .maybeSingle();
     if (ownedItemError || !ownedItem) {
       return jsonResponse({ success: false, error: 'Linked inventory item not found or access denied.' }, 404);
+    }
+
+    const isCoinSku = specialistNiche(String((ownedItem as any).specialist_id ?? '')) === 'coins';
+    let sku = String(requestedSku ?? '').trim().slice(0, 50);
+    if (isCoinSku) {
+      sku = normaliseCoinReference(requestedSku);
+      if (!COIN_REFERENCE_PATTERN.test(sku)) {
+        return jsonResponse({ success: false, error: 'Coin reference must use 2–12 letters, numbers or hyphens.' }, 422);
+      }
+      const [skuMatch, packMatch] = await Promise.all([
+        supabase.from('items').select('id').eq('tenant_id', tenantId).eq('sku', sku).neq('id', ownedItem.id).limit(1),
+        supabase.from('items').select('id').eq('tenant_id', tenantId).contains('attributes', { pack_code: sku }).neq('id', ownedItem.id).limit(1),
+      ]);
+      if (skuMatch.error || packMatch.error) return jsonResponse({ success: false, error: 'Coin reference uniqueness could not be checked. Nothing was sent to eBay.' }, 503);
+      if ((skuMatch.data?.length ?? 0) > 0 || (packMatch.data?.length ?? 0) > 0) {
+        return jsonResponse({ success: false, error: 'That coin reference already belongs to another SWISH item. Choose a unique code before updating eBay.' }, 409);
+      }
     }
 
     const creds = await getEbayCredentials(supabase, tenantId, true);
@@ -2051,8 +2085,11 @@ async function handleRequest(req: Request): Promise<Response> {
     }
 
     const now = new Date().toISOString();
+    const savedAttributes = isCoinSku
+      ? { ...(((ownedItem as any).attributes && typeof (ownedItem as any).attributes === 'object') ? (ownedItem as any).attributes : {}), pack_code: sku }
+      : undefined;
     const { error: saveError } = await supabase.from('items')
-      .update({ sku, updated_at: now })
+      .update({ sku, ...(savedAttributes ? { attributes: savedAttributes } : {}), updated_at: now })
       .eq('id', ownedItem.id)
       .eq('tenant_id', tenantId);
     if (saveError) {
@@ -2589,16 +2626,53 @@ async function handleRequest(req: Request): Promise<Response> {
   const validationError = validatePayload({ title, price, categoryId: resolvedCategoryId, conditionId, fulfillmentPolicyId: fulfillmentId, returnPolicyId: returnId, mediaUrls, itemSpecifics, requiredAspects, conditionRequired });
   if (validationError) return jsonResponse({ error: validationError }, 400);
 
+  // For every coin, persist one short reference and submit that exact value as
+  // eBay's private Custom Label (SKU). This happens only after all listing
+  // checks pass and before the first eBay write, so a failed save cannot produce
+  // an untraceable live listing.
+  let publishSku = String(item?.sku ?? '').trim();
+  let publishedCoinReference: string | undefined;
+  if (specialistNiche(specialistId) === 'coins') {
+    const coinReference = coinEbayReference(attrs.pack_code ?? item?.sku, item?.id);
+    if (!COIN_REFERENCE_PATTERN.test(coinReference)) {
+      return jsonResponse({ error: 'A valid 2–12 character coin reference could not be created. Nothing was sent to eBay.', code: 'COIN_REFERENCE_REQUIRED', notSubmitted: true }, 422);
+    }
+    const [skuMatch, packMatch] = await Promise.all([
+      supabase.from('items').select('id').eq('tenant_id', tenantId).eq('sku', coinReference).neq('id', item.id).limit(1),
+      supabase.from('items').select('id').eq('tenant_id', tenantId).contains('attributes', { pack_code: coinReference }).neq('id', item.id).limit(1),
+    ]);
+    if (skuMatch.error || packMatch.error) {
+      return jsonResponse({ error: 'SWISH could not check whether this coin reference is unique. Nothing was sent to eBay.', code: 'COIN_REFERENCE_CHECK_UNAVAILABLE', notSubmitted: true }, 503);
+    }
+    if ((skuMatch.data?.length ?? 0) > 0 || (packMatch.data?.length ?? 0) > 0) {
+      return jsonResponse({ error: `Coin reference ${coinReference} is already assigned to another SWISH item. Choose a unique reference before publishing.`, code: 'COIN_REFERENCE_DUPLICATE', notSubmitted: true }, 409);
+    }
+    const nextAttributes = { ...attrs, pack_code: coinReference };
+    if (String(item?.sku ?? '').trim() !== coinReference || String(attrs.pack_code ?? '').trim() !== coinReference) {
+      const { data: savedItem, error: referenceSaveError } = await supabase.from('items')
+        .update({ sku: coinReference, attributes: nextAttributes, updated_at: new Date().toISOString() })
+        .eq('id', item.id).eq('tenant_id', tenantId)
+        .select('sku, attributes').maybeSingle();
+      if (referenceSaveError || !savedItem) {
+        return jsonResponse({ error: 'SWISH could not save the coin reference. Nothing was sent to eBay.', code: 'COIN_REFERENCE_SAVE_FAILED', notSubmitted: true }, 409);
+      }
+      item.sku = savedItem.sku;
+      Object.assign(attrs, (savedItem as any).attributes ?? nextAttributes);
+    }
+    publishSku = coinReference;
+    publishedCoinReference = coinReference;
+  }
+
   let requestXml: string;
   let callName: string;
 
   if (effectiveListingType === 'Chinese') {
     const auctionStartPrice = Number(isAntique ? antiqueOptions.startPrice : startPrice ?? Math.max(price * 0.5, 0.99));
     if (isAntique && (!Number.isFinite(auctionStartPrice) || auctionStartPrice <= 0 || quantity !== 1 || ![3,5,7,10].includes(Number(antiqueOptions.auctionDays ?? 7)) || (antiqueOptions.reservePrice && (!Number.isFinite(Number(antiqueOptions.reservePrice)) || Number(antiqueOptions.reservePrice) <= auctionStartPrice)))) return jsonResponse({ error: 'Auction requires quantity one, positive start price, a supported duration and a reserve above the start price.' }, 422);
-    requestXml = buildAuctionXML({ token: creds.accessToken, title, description, categoryId: resolvedCategoryId, conditionId, startPrice: auctionStartPrice, reservePrice: isAntique ? antiqueOptions.reservePrice ? Number(antiqueOptions.reservePrice) : undefined : reservePrice ? Number(reservePrice) : undefined, quantity: 1, durationDays: isAntique ? Number(antiqueOptions.auctionDays ?? 7) : Number(auctionDays) || 7, itemSpecifics, mediaUrls, sellerProfilesXml, sku: item?.sku, ...(isAntique ? { conditionDescription: item.condition_notes } : {}) });
+    requestXml = buildAuctionXML({ token: creds.accessToken, title, description, categoryId: resolvedCategoryId, conditionId, startPrice: auctionStartPrice, reservePrice: isAntique ? antiqueOptions.reservePrice ? Number(antiqueOptions.reservePrice) : undefined : reservePrice ? Number(reservePrice) : undefined, quantity: 1, durationDays: isAntique ? Number(antiqueOptions.auctionDays ?? 7) : Number(auctionDays) || 7, itemSpecifics, mediaUrls, sellerProfilesXml, sku: publishSku, ...(isAntique ? { conditionDescription: item.condition_notes } : {}) });
     callName = 'AddItem';
   } else {
-    requestXml = buildBuyItNowXML({ token: creds.accessToken, title, description, categoryId: resolvedCategoryId, conditionId, price, quantity, itemSpecifics, mediaUrls, sellerProfilesXml, sku: item?.sku, ...(isAntique ? { conditionDescription: item.condition_notes, bestOfferEnabled: antiqueOptions.bestOfferEnabled === true } : {}) });
+    requestXml = buildBuyItNowXML({ token: creds.accessToken, title, description, categoryId: resolvedCategoryId, conditionId, price, quantity, itemSpecifics, mediaUrls, sellerProfilesXml, sku: publishSku, ...(isAntique ? { conditionDescription: item.condition_notes, bestOfferEnabled: antiqueOptions.bestOfferEnabled === true } : {}) });
     callName = 'AddFixedPriceItem';
   }
 
@@ -2656,6 +2730,7 @@ async function handleRequest(req: Request): Promise<Response> {
     categoryTreeId: catResult.treeId,
     categoryTreeVersion: catResult.treeVersion,
     categoryWasResolved: catResult.wasResolved,
+    coinReference: publishedCoinReference,
     warnings: warnings.length > 0 ? warnings : undefined,
   });
 }
