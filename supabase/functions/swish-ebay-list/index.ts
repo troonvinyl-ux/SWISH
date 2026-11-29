@@ -2626,41 +2626,63 @@ async function handleRequest(req: Request): Promise<Response> {
   const validationError = validatePayload({ title, price, categoryId: resolvedCategoryId, conditionId, fulfillmentPolicyId: fulfillmentId, returnPolicyId: returnId, mediaUrls, itemSpecifics, requiredAspects, conditionRequired });
   if (validationError) return jsonResponse({ error: validationError }, 400);
 
-  // For every coin, persist one short reference and submit that exact value as
-  // eBay's private Custom Label (SKU). This happens only after all listing
-  // checks pass and before the first eBay write, so a failed save cannot produce
-  // an untraceable live listing.
+  // The short coin packing reference is optional seller metadata, not an eBay
+  // publication prerequisite. Only send a reference known to be unique and
+  // durably associated with this item. Never let a reference failure block a
+  // valid listing or send an ambiguous custom label.
   let publishSku = String(item?.sku ?? '').trim();
   let publishedCoinReference: string | undefined;
+  let coinReferenceWarning: string | undefined;
   if (specialistNiche(specialistId) === 'coins') {
-    const coinReference = coinEbayReference(attrs.pack_code ?? item?.sku, item?.id);
-    if (!COIN_REFERENCE_PATTERN.test(coinReference)) {
-      return jsonResponse({ error: 'A valid 2–12 character coin reference could not be created. Nothing was sent to eBay.', code: 'COIN_REFERENCE_REQUIRED', notSubmitted: true }, 422);
-    }
-    const [skuMatch, packMatch] = await Promise.all([
-      supabase.from('items').select('id').eq('tenant_id', tenantId).eq('sku', coinReference).neq('id', item.id).limit(1),
-      supabase.from('items').select('id').eq('tenant_id', tenantId).contains('attributes', { pack_code: coinReference }).neq('id', item.id).limit(1),
-    ]);
-    if (skuMatch.error || packMatch.error) {
-      return jsonResponse({ error: 'SWISH could not check whether this coin reference is unique. Nothing was sent to eBay.', code: 'COIN_REFERENCE_CHECK_UNAVAILABLE', notSubmitted: true }, 503);
-    }
-    if ((skuMatch.data?.length ?? 0) > 0 || (packMatch.data?.length ?? 0) > 0) {
-      return jsonResponse({ error: `Coin reference ${coinReference} is already assigned to another SWISH item. Choose a unique reference before publishing.`, code: 'COIN_REFERENCE_DUPLICATE', notSubmitted: true }, 409);
-    }
-    const nextAttributes = { ...attrs, pack_code: coinReference };
-    if (String(item?.sku ?? '').trim() !== coinReference || String(attrs.pack_code ?? '').trim() !== coinReference) {
-      const { data: savedItem, error: referenceSaveError } = await supabase.from('items')
-        .update({ sku: coinReference, attributes: nextAttributes, updated_at: new Date().toISOString() })
-        .eq('id', item.id).eq('tenant_id', tenantId)
-        .select('sku, attributes').maybeSingle();
-      if (referenceSaveError || !savedItem) {
-        return jsonResponse({ error: 'SWISH could not save the coin reference. Nothing was sent to eBay.', code: 'COIN_REFERENCE_SAVE_FAILED', notSubmitted: true }, 409);
+    const savedSku = publishSku;
+    publishSku = '';
+    try {
+      const coinReference = coinEbayReference(attrs.pack_code ?? item?.sku, item?.id);
+      if (!COIN_REFERENCE_PATTERN.test(coinReference)) {
+        coinReferenceWarning = 'Coin packing reference unavailable; listing submitted without a custom label.';
+      } else {
+        const [skuMatch, packMatch] = await Promise.all([
+          supabase.from('items').select('id').eq('tenant_id', tenantId).eq('sku', coinReference).neq('id', item.id).limit(1),
+          supabase.from('items').select('id').eq('tenant_id', tenantId).contains('attributes', { pack_code: coinReference }).neq('id', item.id).limit(1),
+        ]);
+        if (skuMatch.error || packMatch.error) {
+          coinReferenceWarning = 'Coin packing reference could not be checked; listing submitted without a custom label.';
+          console.warn('[SWISH publish] Coin reference uniqueness check unavailable.');
+        } else if ((skuMatch.data?.length ?? 0) > 0 || (packMatch.data?.length ?? 0) > 0) {
+          coinReferenceWarning = 'Coin packing reference is already in use; listing submitted without a custom label.';
+        } else {
+          // An existing, checked SKU is already durable even if pack metadata
+          // cannot be updated. Otherwise require a confirmed save before use.
+          if (savedSku === coinReference) {
+            publishSku = coinReference;
+            publishedCoinReference = coinReference;
+          }
+          if (savedSku !== coinReference || String(attrs.pack_code ?? '').trim() !== coinReference) {
+            const nextAttributes = { ...attrs, pack_code: coinReference };
+            const { data: savedItem, error: referenceSaveError } = await supabase.from('items')
+              .update({ sku: coinReference, attributes: nextAttributes, updated_at: new Date().toISOString() })
+              .eq('id', item.id).eq('tenant_id', tenantId)
+              .select('sku, attributes').maybeSingle();
+            if (referenceSaveError || !savedItem || savedItem.sku !== coinReference) {
+              coinReferenceWarning = publishSku
+                ? 'Existing coin custom label retained; packing metadata could not be updated.'
+                : 'Coin packing reference could not be saved; listing submitted without a custom label.';
+              console.warn(`[SWISH publish] Optional coin reference save failed: code=${referenceSaveError?.code ?? 'unconfirmed'}`);
+            } else {
+              item.sku = savedItem.sku;
+              Object.assign(attrs, (savedItem as any).attributes ?? nextAttributes);
+              publishSku = coinReference;
+              publishedCoinReference = coinReference;
+            }
+          }
+        }
       }
-      item.sku = savedItem.sku;
-      Object.assign(attrs, (savedItem as any).attributes ?? nextAttributes);
+    } catch {
+      coinReferenceWarning = publishSku
+        ? 'Existing coin custom label retained; packing metadata could not be updated.'
+        : 'Coin packing reference unavailable; listing submitted without a custom label.';
+      console.warn('[SWISH publish] Optional coin reference preparation unavailable.');
     }
-    publishSku = coinReference;
-    publishedCoinReference = coinReference;
   }
 
   let requestXml: string;
@@ -2700,6 +2722,7 @@ async function handleRequest(req: Request): Promise<Response> {
   const publishedAt = startTime && Number.isFinite(Date.parse(startTime)) ? startTime : new Date().toISOString();
 
   const warnings: string[] = confidenceGate.advisory ? [confidenceGate.advisory] : [];
+  if (coinReferenceWarning) warnings.push(coinReferenceWarning);
   let reconciliationPending = false;
   try {
     // A successful Trading response belongs to this request's existing claim.
