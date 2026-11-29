@@ -16,3 +16,12 @@ Deno.test('irregular flans and partial-alpha pixels are kept without forced circ
  const data=new Uint8Array(16*16*4);for(const [x,y,a] of [[2,3,255],[9,12,255],[5,8,128]]){const at=(y*16+x)*4;data[at]=60;data[at+1]=70;data[at+2]=80;data[at+3]=a;}
  const out=centeredWhiteCoinRaster({width:16,height:16,data});let nonWhite=0;for(let at=0;at<out.data.length;at+=4)if(out.data[at]<255)nonWhite++;assert(out.width===1600&&out.height===1600);assert(nonWhite>0&&nonWhite<out.width*out.height);
 });
+
+Deno.test('faint provider halos and opaque white canvas pixels do not shrink the coin presentation',()=>{
+ const width=120,height=120,data=new Uint8Array(width*height*4);data.fill(255);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){const at=(y*width+x)*4;data[at+3]=8;}
+ for(let y=38;y<82;y++)for(let x=42;x<78;x++){const at=(y*width+x)*4;data[at]=90;data[at+1]=100;data[at+2]=110;data[at+3]=255;}
+ const out=centeredWhiteCoinRaster({width,height,data});let left=out.width,top=out.height,right=-1,bottom=-1;
+ for(let y=0;y<out.height;y++)for(let x=0;x<out.width;x++){const at=(y*out.width+x)*4;if(out.data[at]!==255||out.data[at+1]!==255||out.data[at+2]!==255){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}}
+ assert(left>=127&&left<=129);assert(top>=127&&top<=129);assert(right>=1470&&right<=1472);assert(bottom>=1470&&bottom<=1472);
+});

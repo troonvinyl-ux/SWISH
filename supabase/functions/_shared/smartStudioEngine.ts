@@ -61,8 +61,18 @@ export function studioServerConfig():StudioServerConfig {return {provider:'Backg
 /** Crop to the visible item, then fill a consistent square from those retained pixels with an 8% safety margin. The original remains untouched; no relighting, restoration or rim reconstruction is used. */
 export function centeredWhiteCoinRaster(cutout:StudioRaster):StudioRaster {
  if(!Number.isInteger(cutout.width)||!Number.isInteger(cutout.height)||cutout.width<1||cutout.height<1||cutout.data.length!==cutout.width*cutout.height*4)throw new Error('Invalid coin cutout.');
+ let maxAlpha=0;for(let index=3;index<cutout.data.length;index+=4)maxAlpha=Math.max(maxAlpha,cutout.data[index]);
+ // Background-removal providers can leave a one-pixel, near-transparent halo across
+ // the source canvas. It is not coin evidence and must not make the crop tiny.
+ const alphaFloor=Math.max(16,Math.floor(maxAlpha*0.1));
  let left=cutout.width,top=cutout.height,right=-1,bottom=-1;
- for(let y=0;y<cutout.height;y++)for(let x=0;x<cutout.width;x++)if(cutout.data[(y*cutout.width+x)*4+3]>0){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
+ for(let y=0;y<cutout.height;y++)for(let x=0;x<cutout.width;x++){
+  const index=(y*cutout.width+x)*4,alpha=cutout.data[index+3];
+  // A fully opaque white canvas is also background. Keep genuine pale coin pixels
+  // when they have any transparency, while rejecting only pure opaque white.
+  const opaqueWhite=alpha>=250&&cutout.data[index]>=248&&cutout.data[index+1]>=248&&cutout.data[index+2]>=248;
+  if(alpha>=alphaFloor&&!opaqueWhite){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
+ }
  if(right<left||bottom<top)throw new Error('Coin cutout is empty. Original retained.');
  const side=1600,margin=0.08,sourceWidth=right-left+1,sourceHeight=bottom-top+1;
  const scale=side*(1-margin*2)/Math.max(sourceWidth,sourceHeight);
