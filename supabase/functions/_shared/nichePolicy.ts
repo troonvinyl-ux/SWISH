@@ -1,4 +1,5 @@
 // Shared workflow policy, not an entitlement or an accuracy certificate.
+// force sync
 // Identification prompts, taxonomy, valuation and references stay in existing specialist profiles.
 export interface NicheWorkflowPolicy {
   barcode: 'start' | 'optional' | 'disabled';
