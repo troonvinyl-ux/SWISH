@@ -35,6 +35,7 @@ export function validateEdgeDeployment(root = process.cwd()) {
     ['shared/ebayImportScope.ts', 'supabase/functions/_shared/ebayImportScope.ts'],
     ['shared/nichePolicy.ts', 'supabase/functions/_shared/nichePolicy.ts'],
     ['shared/moduleRequestContract.ts', 'supabase/functions/_shared/moduleRequestContract.ts'],
+    ['shared/listingQualityOptimiser.ts', 'supabase/functions/_shared/listingQualityOptimiser.ts'],
   ];
   for (const [canonical, deployed] of mirrors) {
     const sourcePath = path.resolve(root, canonical);

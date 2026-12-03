@@ -91,16 +91,24 @@ const copyReuse=createQuickReuse<Awaited<ReturnType<typeof generateListing>>>(5*
 const valueReuse=createQuickReuse<Awaited<ReturnType<typeof getMarketValue>>>(5*60_000);
 export async function prepareQuickDraft(tenantId:string,nicheId:QuickListNiche,itemId:string,result:AIIdentificationResult,photosPromise:Promise<{urls:string[];images:CapturedImage[]}>,requirementsPromise:Promise<QuickRequirements>,onValue:()=>void,firstOriginal?:CapturedImage,reuseScope='',quantity=1):Promise<QuickDraft>{
  const key=quickSemanticKey({tenantId,nicheId,itemId,reuseScope,title:result.canonicalTitle,specialistId:result.specialistId,attributes:result.attributes,confirmed:result.attributesConfirmed,condition:result.condition,photo:firstOriginal?.uri});
- const generatedPromise=copyReuse.get(key,()=>generateListing(itemId,tenantId),response=>!response.error&&Boolean(response.listing));
  const valuePromise=valueReuse.get(key,async()=>{const imageBase64=firstOriginal?await prepareImageForAI(firstOriginal.uri):undefined;return getMarketValue({tenantId,itemId,title:result.canonicalTitle,specialistId:result.specialistId,attributes:result.attributes,condition:result.condition,identificationConfidence:result.confidence,numistaTypeId:result.numistaTypeId,numistaMatchScore:result.numistaMatchScore,numistaMatchTier:result.numistaMatchTier,applyToItem:true,quickList:true,...(imageBase64?.startsWith('data:')?{imageBase64}:imageBase64?.startsWith('https:')?{imageUrls:[imageBase64]}:{})});},response=>!response.error&&Boolean(response.result));
  const researchPromise=valuePromise.then(response=>{if(!response.error&&response.result)onValue();return response;});
+ // The market function updates the existing canonical item with the bounded
+ // evidence snapshot. Generate only after that attempt completes so the shared
+ // optimiser can return price bands and confidence for this same item.
+ const generatedPromise=researchPromise.then(()=>copyReuse.get(key,()=>generateListing(itemId,tenantId),response=>!response.error&&Boolean(response.listing)));
  const requirementsResult=requirementsPromise.catch(cause=>({categoryId:'',categoryName:'',aspects:[],conditions:{categoryId:'',itemConditionRequired:false,itemConditions:[]},error:cause instanceof Error?cause.message:'Category requirements unavailable.'} as QuickRequirements));
  const [copy,research,requirements,photos]=await Promise.all([generatedPromise,researchPromise,requirementsResult,photosPromise]);if(copy.error||!copy.listing)throw new Error(copy.error??'Listing copy unavailable.');
  // A category lookup failure must not leave an apparently-listable draft with
  // no eBay leaf category. The caller can retry the same saved inventory item.
  if(requirements.error||!requirements.categoryId)throw new Error(requirements.error??'A verified eBay category is required before creating a draft.');
  const market=research.error?null:research.result,evidencePrice=automaticListingPrice(market);
- const generated={...copy.listing,recommended_price:evidencePrice,floor_price:0,ceiling_price:0};
+ const estimates=copy.listing.quality?.estimates;
+ const generated={...copy.listing,
+  recommended_price:evidencePrice||copy.listing.recommended_price,
+  floor_price:estimates?.quick_sale.amount??copy.listing.floor_price,
+  ceiling_price:estimates?.patient_retail.amount??copy.listing.ceiling_price,
+ };
  const canonical=await getItem(itemId);
  if(canonical.error||!canonical.item||canonical.item.tenantId!==tenantId||!NICHE_MODULES[nicheId].specialists.includes(canonical.item.specialistId))throw new Error(canonical.error??'Canonical photos could not be reopened.');
  const photoIssue=photoPersistenceIssue(canonical.item.media,canonical.item.attributes);if(photoIssue)throw new Error(photoIssue);

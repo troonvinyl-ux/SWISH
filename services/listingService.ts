@@ -15,6 +15,7 @@ import { readCanonicalInventoryCounts } from './canonicalInventoryService';
 import {recordPerformance,recordPrevention} from './performanceMonitoringService';
 import { verifyListing } from './verificationService';
 import { checkAntiqueListing } from './listingEditorService';
+import type { ListingQualityReport } from '@/shared/listingQualityOptimiser';
 
 export interface GeneratedListing {
   title: string;
@@ -38,6 +39,7 @@ export interface GeneratedListing {
   price_review_reason?: string;
   identification_is_provisional?: boolean;
   safety_flags?: string[];
+  quality?: ListingQualityReport;
 }
 
 export interface SavedListing {

@@ -1225,13 +1225,48 @@ async function callEbayTradingApi(xml: string, callName: string, clientId: strin
   return { xml: responseXml, ok: resp.ok && (ack === 'Success' || ack === 'Warning') };
 }
 
+// Store IDs belong to the seller's own eBay Shop, so SWISH never ships a
+// guessed ID. This canonical niche/name map is verified against GetStore at
+// the optional publication stage immediately before an AddItem request.
+const SWISH_STORE_CATEGORY_NAMES: Record<string, string> = {
+  coins: 'Coins & Numismatics', clothing: 'Clothing & Fashion', bicycles: 'Bikes & Cycling',
+  motocross: 'Motocross & MX', trading_cards: 'Trading Cards', antiques: 'Antiques',
+  fossils: 'Fossils & Minerals', beauty: 'Beauty', tech: 'Technology', surplus_flip: 'Surplus Stock',
+  collectibles: 'Collectibles', tunes_flip: 'Music & Vinyl', stamps: 'Stamps & Philately',
+};
+type StoreCategoryResolution = { storeCategoryId: string; storeCategoryName: string } | { error: string; retryable: boolean };
+const normaliseStoreCategoryName = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-GB');
+function rootStoreCategories(xml: string): Array<{ id: string; name: string }> {
+  const block = xml.match(/<CustomCategories>([\s\S]*?)<\/CustomCategories>/i)?.[1] ?? '';
+  return [...block.matchAll(/<CustomCategory>([\s\S]*?)<\/CustomCategory>/gi)].flatMap(match => {
+    const id = decodeXmlEntities(match[1].match(/<CategoryID>([\s\S]*?)<\/CategoryID>/i)?.[1] ?? '');
+    const name = decodeXmlEntities(match[1].match(/<Name>([\s\S]*?)<\/Name>/i)?.[1] ?? '');
+    return /^\d{1,20}$/.test(id) && name ? [{ id, name }] : [];
+  });
+}
+async function resolveVerifiedStoreCategory(specialistId: string, credentials: { clientId: string; accessToken: string }): Promise<StoreCategoryResolution> {
+  const nicheId = specialistNiche(specialistId), expectedName = nicheId ? SWISH_STORE_CATEGORY_NAMES[nicheId] : '';
+  if (!expectedName) return { error: 'This item has no configured SWISH Shop section. Save it in a supported niche before publishing; no listing was sent.', retryable: false };
+  const requestXml = `<?xml version="1.0" encoding="utf-8"?><GetStoreRequest xmlns="urn:ebay:apis:eBLBaseComponents"><RequesterCredentials><eBayAuthToken>${xmlEscape(credentials.accessToken)}</eBayAuthToken></RequesterCredentials><CategoryStructureOnly>true</CategoryStructureOnly><LevelLimit>1</LevelLimit></GetStoreRequest>`;
+  let response: { xml: string; ok: boolean };
+  try { response = await callEbayTradingApi(requestXml, 'GetStore', credentials.clientId); }
+  catch { return { error: 'eBay Shop categories could not be checked. No listing was sent; retry when eBay is available.', retryable: true }; }
+  if (!response.ok) return { error: `${friendlyError(parseErrors(response.xml), 'eBay Shop categories could not be checked.')} No listing was sent.`, retryable: true };
+  const matches = rootStoreCategories(response.xml).filter(category => normaliseStoreCategoryName(category.name) === normaliseStoreCategoryName(expectedName));
+  if (matches.length !== 1) return { error: matches.length === 0 ? `The live eBay Shop section “${expectedName}” is missing. Create or restore it before publishing; no listing was sent.` : `The live eBay Shop has more than one “${expectedName}” section. Resolve the duplicate before publishing; no listing was sent.`, retryable: false };
+  return { storeCategoryId: matches[0].id, storeCategoryName: matches[0].name };
+}
+function storefrontXml(storeCategoryId?: string, storeCategoryName?: string): string {
+  return storeCategoryId && /^\d{1,20}$/.test(storeCategoryId) ? `<Storefront><StoreCategoryID>${xmlEscape(storeCategoryId)}</StoreCategoryID>${storeCategoryName ? `<StoreCategoryName>${xmlEscape(storeCategoryName.slice(0, 30))}</StoreCategoryName>` : ''}</Storefront>` : '';
+}
+
 // ── XML builders ─────────────────────────────────────────────────────────────
 
 function buildBuyItNowXML(params: {
   token: string; title: string; description: string; categoryId: string;
   conditionId: string; price: number; quantity: number;
   itemSpecifics: Array<{ name: string; value: string }>;
-  mediaUrls: string[]; sellerProfilesXml: string; bestOfferEnabled?: boolean; conditionDescription?: string; sku?: string;
+  mediaUrls: string[]; sellerProfilesXml: string; bestOfferEnabled?: boolean; conditionDescription?: string; sku?: string; storeCategoryId?: string; storeCategoryName?: string;
 }): string {
   const specifics = buildItemSpecifics(params.itemSpecifics);
   const pictures = buildPictureDetails(params.mediaUrls);
@@ -1245,6 +1280,7 @@ function buildBuyItNowXML(params: {
     <Title>${xmlEscape(params.title.slice(0, 80))}</Title>
     ${descriptionXml(params.description)}
     <PrimaryCategory><CategoryID>${xmlEscape(params.categoryId)}</CategoryID></PrimaryCategory>
+    ${storefrontXml(params.storeCategoryId, params.storeCategoryName)}
     <StartPrice currencyID="GBP">${params.price.toFixed(2)}</StartPrice>
     <Currency>GBP</Currency>
     <Quantity>${Math.max(1, params.quantity)}</Quantity>
@@ -1269,7 +1305,7 @@ function buildAuctionXML(params: {
   conditionId: string; startPrice: number; reservePrice?: number;
   quantity: number; durationDays: number;
   itemSpecifics: Array<{ name: string; value: string }>;
-  mediaUrls: string[]; sellerProfilesXml: string; conditionDescription?: string; sku?: string;
+  mediaUrls: string[]; sellerProfilesXml: string; conditionDescription?: string; sku?: string; storeCategoryId?: string; storeCategoryName?: string;
 }): string {
   const specifics = buildItemSpecifics(params.itemSpecifics);
   const pictures = buildPictureDetails(params.mediaUrls);
@@ -1285,6 +1321,7 @@ function buildAuctionXML(params: {
     <Title>${xmlEscape(params.title.slice(0, 80))}</Title>
     ${descriptionXml(params.description)}
     <PrimaryCategory><CategoryID>${xmlEscape(params.categoryId)}</CategoryID></PrimaryCategory>
+    ${storefrontXml(params.storeCategoryId, params.storeCategoryName)}
     <StartPrice currencyID="GBP">${params.startPrice.toFixed(2)}</StartPrice>
     ${reservePriceXml}
     <Currency>GBP</Currency>
@@ -1308,7 +1345,7 @@ function buildReviseBuyItNowXML(params: {
   token: string; externalItemId: string; title: string; description: string;
   categoryId: string; conditionId: string; price: number; quantity: number;
   itemSpecifics: Array<{ name: string; value: string }>;
-  mediaUrls: string[]; sellerProfilesXml: string; bestOfferEnabled?: boolean; sku?: string; conditionDescription?: string;
+  mediaUrls: string[]; sellerProfilesXml: string; bestOfferEnabled?: boolean; sku?: string; conditionDescription?: string; storeCategoryId?: string; storeCategoryName?: string;
 }): string {
   const specifics = buildItemSpecifics(params.itemSpecifics);
   const skuXml = params.sku?.trim() ? `<SKU>${xmlEscape(params.sku.trim())}</SKU>` : '';
@@ -1327,6 +1364,7 @@ function buildReviseBuyItNowXML(params: {
     <Title>${xmlEscape(params.title.slice(0, 80))}</Title>
     ${descriptionXml(params.description)}
     ${categoryXml}
+    ${storefrontXml(params.storeCategoryId, params.storeCategoryName)}
     <StartPrice currencyID="GBP">${params.price.toFixed(2)}</StartPrice>
     <Quantity>${Math.max(1, params.quantity)}</Quantity>
     ${params.conditionId ? `<ConditionID>${xmlEscape(params.conditionId)}</ConditionID>` : ''}
@@ -1343,7 +1381,7 @@ function buildReviseAuctionXML(params: {
   token: string; externalItemId: string; title: string; description: string;
   categoryId: string; conditionId: string; startPrice: number; reservePrice?: number;
   itemSpecifics: Array<{ name: string; value: string }>;
-  mediaUrls: string[]; sellerProfilesXml: string; sku?: string; conditionDescription?: string;
+  mediaUrls: string[]; sellerProfilesXml: string; sku?: string; conditionDescription?: string; storeCategoryId?: string; storeCategoryName?: string;
 }): string {
   const specifics = buildItemSpecifics(params.itemSpecifics);
   const skuXml = params.sku?.trim() ? `<SKU>${xmlEscape(params.sku.trim())}</SKU>` : '';
@@ -1362,6 +1400,7 @@ function buildReviseAuctionXML(params: {
     <Title>${xmlEscape(params.title.slice(0, 80))}</Title>
     ${descriptionXml(params.description)}
     ${categoryXml}
+    ${storefrontXml(params.storeCategoryId, params.storeCategoryName)}
     <StartPrice currencyID="GBP">${params.startPrice.toFixed(2)}</StartPrice>
     ${reservePriceXml}
     ${params.conditionId ? `<ConditionID>${xmlEscape(params.conditionId)}</ConditionID>` : ''}
@@ -2280,11 +2319,13 @@ async function handleRequest(req: Request): Promise<Response> {
       const invalid = validateAntiqueListingBasics({ title, description, price: Number(price), quantity: Number(quantity), media: resolvedMediaUrls });
       if (invalid) return jsonResponse({ success: false, error: invalid }, 422);
     }
+    const reviseStoreCategory = await resolveVerifiedStoreCategory(String(reviseItem.specialist_id ?? ''), creds);
+    if ('error' in reviseStoreCategory) return jsonResponse({ success: false, error: reviseStoreCategory.error, code: 'STORE_CATEGORY_ROUTING_REQUIRED', retryable: reviseStoreCategory.retryable, notSubmitted: true }, reviseStoreCategory.retryable ? 503 : 422);
     let reviseXml: string;
     if (listingType === 'Chinese') {
-      reviseXml = buildReviseAuctionXML({ token: creds.accessToken, externalItemId: externalListingId, title, description, startPrice: price, reservePrice: options.reservePrice ? Number(options.reservePrice) : undefined, categoryId: resolvedCategoryId || 'REVISE_PRESERVE', conditionId, itemSpecifics: resolvedItemSpecifics, mediaUrls: resolvedMediaUrls, sellerProfilesXml, sku: String(sku ?? ''), ...(isAntiqueRevision ? { conditionDescription: reviseItem.condition_notes ?? conditionDescription } : {}) });
+      reviseXml = buildReviseAuctionXML({ token: creds.accessToken, externalItemId: externalListingId, title, description, startPrice: price, reservePrice: options.reservePrice ? Number(options.reservePrice) : undefined, categoryId: resolvedCategoryId || 'REVISE_PRESERVE', conditionId, itemSpecifics: resolvedItemSpecifics, mediaUrls: resolvedMediaUrls, sellerProfilesXml, sku: String(sku ?? ''), storeCategoryId: reviseStoreCategory.storeCategoryId, storeCategoryName: reviseStoreCategory.storeCategoryName, ...(isAntiqueRevision ? { conditionDescription: reviseItem.condition_notes ?? conditionDescription } : {}) });
     } else {
-      reviseXml = buildReviseBuyItNowXML({ token: creds.accessToken, externalItemId: externalListingId, title, description, categoryId: resolvedCategoryId || 'REVISE_PRESERVE', conditionId, price: Number(price), quantity: Number(quantity), itemSpecifics: resolvedItemSpecifics, mediaUrls: resolvedMediaUrls, sellerProfilesXml, bestOfferEnabled: reviseItem.attributes?.ebay_listing_options?.bestOfferEnabled === true, sku: String(sku ?? ''), ...(isAntiqueRevision ? { conditionDescription: reviseItem.condition_notes ?? conditionDescription } : {}) });
+      reviseXml = buildReviseBuyItNowXML({ token: creds.accessToken, externalItemId: externalListingId, title, description, categoryId: resolvedCategoryId || 'REVISE_PRESERVE', conditionId, price: Number(price), quantity: Number(quantity), itemSpecifics: resolvedItemSpecifics, mediaUrls: resolvedMediaUrls, sellerProfilesXml, bestOfferEnabled: reviseItem.attributes?.ebay_listing_options?.bestOfferEnabled === true, sku: String(sku ?? ''), storeCategoryId: reviseStoreCategory.storeCategoryId, storeCategoryName: reviseStoreCategory.storeCategoryName, ...(isAntiqueRevision ? { conditionDescription: reviseItem.condition_notes ?? conditionDescription } : {}) });
     }
     const { xml: revResp, ok: revOk } = await callEbayTradingApi(reviseXml, listingType === 'Chinese' ? 'ReviseItem' : 'ReviseFixedPriceItem', creds.clientId);
     if (!revOk) {
@@ -2685,21 +2726,24 @@ async function handleRequest(req: Request): Promise<Response> {
     }
   }
 
+  const publishBinding = currentMemberEbayBinding();
+  if (!publishBinding) return jsonResponse({ error: 'Verify the connected seller before publishing.' }, 403);
+  const storeCategory = await resolveVerifiedStoreCategory(specialistId, creds);
+  if ('error' in storeCategory) return jsonResponse({ success: false, error: storeCategory.error, code: 'STORE_CATEGORY_ROUTING_REQUIRED', retryable: storeCategory.retryable, notSubmitted: true }, storeCategory.retryable ? 503 : 422);
+
   let requestXml: string;
   let callName: string;
 
   if (effectiveListingType === 'Chinese') {
     const auctionStartPrice = Number(isAntique ? antiqueOptions.startPrice : startPrice ?? Math.max(price * 0.5, 0.99));
     if (isAntique && (!Number.isFinite(auctionStartPrice) || auctionStartPrice <= 0 || quantity !== 1 || ![3,5,7,10].includes(Number(antiqueOptions.auctionDays ?? 7)) || (antiqueOptions.reservePrice && (!Number.isFinite(Number(antiqueOptions.reservePrice)) || Number(antiqueOptions.reservePrice) <= auctionStartPrice)))) return jsonResponse({ error: 'Auction requires quantity one, positive start price, a supported duration and a reserve above the start price.' }, 422);
-    requestXml = buildAuctionXML({ token: creds.accessToken, title, description, categoryId: resolvedCategoryId, conditionId, startPrice: auctionStartPrice, reservePrice: isAntique ? antiqueOptions.reservePrice ? Number(antiqueOptions.reservePrice) : undefined : reservePrice ? Number(reservePrice) : undefined, quantity: 1, durationDays: isAntique ? Number(antiqueOptions.auctionDays ?? 7) : Number(auctionDays) || 7, itemSpecifics, mediaUrls, sellerProfilesXml, sku: publishSku, ...(isAntique ? { conditionDescription: item.condition_notes } : {}) });
+    requestXml = buildAuctionXML({ token: creds.accessToken, title, description, categoryId: resolvedCategoryId, conditionId, startPrice: auctionStartPrice, reservePrice: isAntique ? antiqueOptions.reservePrice ? Number(antiqueOptions.reservePrice) : undefined : reservePrice ? Number(reservePrice) : undefined, quantity: 1, durationDays: isAntique ? Number(antiqueOptions.auctionDays ?? 7) : Number(auctionDays) || 7, itemSpecifics, mediaUrls, sellerProfilesXml, sku: publishSku, storeCategoryId: storeCategory.storeCategoryId, storeCategoryName: storeCategory.storeCategoryName, ...(isAntique ? { conditionDescription: item.condition_notes } : {}) });
     callName = 'AddItem';
   } else {
-    requestXml = buildBuyItNowXML({ token: creds.accessToken, title, description, categoryId: resolvedCategoryId, conditionId, price, quantity, itemSpecifics, mediaUrls, sellerProfilesXml, sku: publishSku, ...(isAntique ? { conditionDescription: item.condition_notes, bestOfferEnabled: antiqueOptions.bestOfferEnabled === true } : {}) });
+    requestXml = buildBuyItNowXML({ token: creds.accessToken, title, description, categoryId: resolvedCategoryId, conditionId, price, quantity, itemSpecifics, mediaUrls, sellerProfilesXml, sku: publishSku, storeCategoryId: storeCategory.storeCategoryId, storeCategoryName: storeCategory.storeCategoryName, ...(isAntique ? { conditionDescription: item.condition_notes, bestOfferEnabled: antiqueOptions.bestOfferEnabled === true } : {}) });
     callName = 'AddFixedPriceItem';
   }
 
-  const publishBinding = currentMemberEbayBinding();
-  if (!publishBinding) return jsonResponse({ error: 'Verify the connected seller before publishing.' }, 403);
   const { data: claimId, error: claimError } = await supabase.rpc('swish_claim_listing_publish', { p_listing_id: listingId, p_tenant_id: tenantId });
   if (claimError || !claimId) return jsonResponse({ success: false, code: 'PUBLISH_RECONCILIATION_REQUIRED', error: 'This listing is already being submitted or has an unconfirmed outcome. Sync eBay before retrying; do not create another draft.' }, 409);
   // On network timeout the claim intentionally remains: eBay may have accepted the request.
@@ -2753,6 +2797,8 @@ async function handleRequest(req: Request): Promise<Response> {
     categoryTreeId: catResult.treeId,
     categoryTreeVersion: catResult.treeVersion,
     categoryWasResolved: catResult.wasResolved,
+    storeCategoryId: storeCategory.storeCategoryId,
+    storeCategoryName: storeCategory.storeCategoryName,
     coinReference: publishedCoinReference,
     warnings: warnings.length > 0 ? warnings : undefined,
   });

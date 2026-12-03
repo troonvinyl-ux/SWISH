@@ -24,6 +24,7 @@ import { profileForSpecialist, specialistNiche } from '../_shared/specialistRegi
 import { requirePaidNiche, nicheAccessResponse } from '../_shared/paidNicheAuthorization.ts';
 import { mappedSpecialistSpecifics, evaluateSpecialistSafety } from '../_shared/specialistIntelligence.ts';
 import { buildEbayDescriptionHtml } from '../_shared/listingDescription.ts';
+import { optimiseListingQuality, type ListingQualityReport } from '../_shared/listingQualityOptimiser.ts';
 
 interface ListingRequest {
   item_id: string;
@@ -52,6 +53,7 @@ interface GeneratedListing {
   price_review_reason?: string;
   identification_is_provisional: boolean;
   safety_flags: string[];
+  quality?: ListingQualityReport;
 }
 
 // ── MX / Motocross listing template helper ──────────────────────────────────
@@ -590,7 +592,7 @@ FINANCIAL CONTEXT:
 
 REQUIREMENTS:
 1. Title: Max 80 characters.${isMXSpecialist ? ' Follow the MX title formula above.' : ' Include "Possible"/"Provisional" if identification is not confirmed.'}
-2. Description: 150–400 words. Honest and professional.${isMXSpecialist ? ' Follow MX description structure.' : ' Disclose provisional identification and alterations if present.'} Use paragraph breaks (\\n\\n).
+2. Description: 150–400 words. Honest and professional.${isMXSpecialist ? ' Follow MX description structure.' : ' Disclose provisional identification and alterations if present.'} Explain collector or buyer appeal only from documented attributes (for example a recorded date, location or named person); never add a historical, rarity or provenance claim to make the item sound more desirable. Use paragraph breaks (\\n\\n).
 3. Category: Human-readable category path for ${marketplace_id}
 4. Condition ID: "1000"=New, "2500"=Refurbished, "3000"=Used, "4000"=Very Good, "5000"=Good, "6000"=Acceptable
 5. Item specifics: 5–12 key-value pairs from confirmed attributes only. Each name/value max 65 chars. Exclude internal IDs, Numista fields, inferred fields.
@@ -781,7 +783,28 @@ Return ONLY this exact JSON:
       listing.category_id = String(item.attributes?.ebay_category_id ?? '');
       listing.item_specifics = mappedSpecialistSpecifics(profile, item.attributes ?? {});
     }
-    listing.safety_flags = safetyFlags;
+    // The shared deterministic optimiser runs after all specialist-specific
+    // enforcement. It uses only the saved item record and valuation fields, so
+    // mobile and web receive the same title limit, evidence wording, pricing
+    // bands and delivery/store-category hand-off without another workflow.
+    const quality = optimiseListingQuality({
+      listing: {
+        title: listing.title,
+        description: listing.description,
+        conditionDescription: listing.condition_description,
+        itemSpecifics: listing.item_specifics,
+      },
+      item,
+      nicheId: profile?.nicheId ?? nicheId,
+      provisional,
+      priceGateBlocked,
+    });
+    listing.title = quality.title;
+    listing.description = quality.description;
+    listing.condition_description = quality.conditionDescription;
+    listing.item_specifics = quality.itemSpecifics;
+    listing.quality = quality.report;
+    listing.safety_flags = [...new Set([...safetyFlags, ...quality.report.validation.warnings])];
     listing.description = buildEbayDescriptionHtml(listing, profile?.nicheId);
 
     console.log(`[swish-list-generate v2] Generated: "${listing.title}" @ £${listing.recommended_price} (priceBlocked=${priceGateBlocked} provisional=${provisional} specialist=${specialistId})`);

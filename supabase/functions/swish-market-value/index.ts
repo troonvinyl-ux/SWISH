@@ -1197,9 +1197,9 @@ serveModule(withEdgeFunctionLogging('swish-market-value', async (req: Request) =
   if (!requestedNiche || (body.nicheId && body.nicheId !== requestedNiche)) return jsonResponse({ error: 'Registered matching specialist required.' }, 403);
   // Read identity and canonical media together before any credential/research work.
   // Middleware RLS/resource checks remain intact; no ownership decision is cached.
-  let itemRow: { media?: string[]; specialist_id: string } | null = null;
+  let itemRow: { media?: string[]; specialist_id: string; attributes?: Record<string, unknown> | null } | null = null;
   if (itemId) {
-    const { data: owned, error: ownershipError } = await supabase.from('items').select('media, specialist_id').eq('id', itemId).eq('tenant_id', tenantId).maybeSingle();
+    const { data: owned, error: ownershipError } = await supabase.from('items').select('media, specialist_id, attributes').eq('id', itemId).eq('tenant_id', tenantId).maybeSingle();
     if (ownershipError || !owned || specialistNiche(owned.specialist_id) !== requestedNiche) return jsonResponse({ error: 'Item and valuation specialist belong to different products.' }, 403);
     itemRow = owned;
   }
@@ -1413,11 +1413,33 @@ serveModule(withEdgeFunctionLogging('swish-market-value', async (req: Request) =
   let applied = false;
   if (applyToItem && itemId && valuation.valuationMid > 0) {
     try {
+      // Persist a compact, source-labelled snapshot on the canonical item. The
+      // shared listing generator reads it later; no valuation record or second
+      // inventory row is created for mobile or web captures.
+      const marketSnapshot = {
+        valuation: {
+          valuationLow: valuation.valuationLow, valuationMid: valuation.valuationMid,
+          valuationHigh: valuation.valuationHigh, valuationConfidence: valuation.valuationConfidence,
+          valuationMethod: valuation.valuationMethod, recommendedListingPrice: valuation.recommendedListingPrice,
+          listingPriceRationale: valuation.listingPriceRationale,
+          valuationWarnings: valuation.valuationWarnings,
+        },
+        soldMarket: {
+          relevantSoldCount: soldComparableItems.length + (finalTerapeak.available ? finalTerapeak.soldQuantity : 0),
+          source: valuation.primaryEvidenceSource,
+        },
+        recommendation: {
+          recommendedPrice: valuation.recommendedListingPrice,
+          reasoning: valuation.listingPriceRationale,
+        },
+      };
       const { error: applyError, count: appliedCount } = await supabase.from('items').update({
         valuation_low: valuation.valuationLow, valuation_mid: valuation.valuationMid,
         valuation_high: valuation.valuationHigh, valuation_confidence: valuation.valuationConfidence,
         expected_selling_price: valuation.recommendedListingPrice,
-        sale_prob_30d: valuation.saleProb30d, updated_at: new Date().toISOString(),
+        sale_prob_30d: valuation.saleProb30d,
+        attributes: { ...(itemRow?.attributes ?? {}), market_value_result: marketSnapshot },
+        updated_at: new Date().toISOString(),
       }, { count: 'exact' }).eq('id', itemId).eq('tenant_id', tenantId);
       applied = !applyError && appliedCount !== 0;
     } catch { console.log('[SWISH Market v7] Auto-apply failed.'); }
