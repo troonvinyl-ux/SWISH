@@ -30,6 +30,7 @@
 //   get_category_children   — browse cached/live EBAY_GB category branches
 //   get_category_suggestions— search only live/cached eBay leaf categories
 
+import { verifySavedCaptureFrame } from '../_shared/captureFrameVerification.ts';
 import { availableListingPhotos, selectedListingPhotos, processedListingPhotoIssue, studioImageIsUsable, type StudioResult } from '../_shared/smartStudio.ts';
 import { currentMemberEbayBinding } from '../_shared/ebayAccountEngine.ts';
 import { deliveryProfileRoute } from '../_shared/deliveryProfileRoutes.ts';
@@ -121,14 +122,15 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 // A client metadata flag alone never authorizes an AI-generated marketplace photo.
-async function verifyPresentationPhotos(media:string[], originals:string[], attributes:Record<string,any>, tenantId:string, nicheId:string):Promise<boolean> {
+async function verifyPresentationPhotos(media:string[], originals:string[], attributes:Record<string,any>, tenantId:string, nicheId:string, itemId:string):Promise<boolean> {
  const allowed=availableListingPhotos(originals,attributes);
  if (processedListingPhotoIssue(originals,attributes,media)) return false;
  for(const uri of media){
   if(!allowed.includes(uri))return false;if(originals.includes(uri))continue;
+  const root=Deno.env.get('SUPABASE_URL')??'';
+  if (await verifySavedCaptureFrame(adminClient(),uri,originals,attributes,root,itemId,tenantId)) continue;
   const entry=Object.values(attributes._smart_studio_images??{}).find((value:any)=>value?.enhancedUri===uri&&originals.includes(value.originalUri)&&value.status==='ready'&&studioImageIsUsable(value)) as StudioResult|undefined;
   if(!entry?.cacheKey||!entry.sourceHash)return false;
-  const root=Deno.env.get('SUPABASE_URL')??'';
   const prefix=`${root}/storage/v1/object/public/item-images/`;
   if(!uri.startsWith(prefix))return false;
   const path=decodeURIComponent(uri.slice(prefix.length));
@@ -2587,7 +2589,7 @@ async function handleRequest(req: Request): Promise<Response> {
     if (selected.error) return jsonResponse({ error: `Which eBay condition matches this item? Choose ${policy.itemConditions.map(choice => choice.conditionDescription).join(' / ')} in Condition, then save and retry.`, code: 'CONDITION_SELECTION_REQUIRED', notSubmitted: true, conditionPolicy: policy }, 422);
     conditionId = selected.id;
     conditionRequired = policy.itemConditionRequired;
-    if (!await verifyPresentationPhotos(mediaUrls,originalMedia,attrs,tenantId,specialistNiche(specialistId) ?? '')) return jsonResponse({ error: 'Select verified original or accepted clean photographs attached to this inventory item.' }, 422);
+    if (!await verifyPresentationPhotos(mediaUrls,originalMedia,attrs,tenantId,specialistNiche(specialistId) ?? '',String(item.id))) return jsonResponse({ error: 'Select verified original or accepted clean photographs attached to this inventory item.' }, 422);
     const issue = validateAntiqueListingBasics({ title, description, price, quantity, media: mediaUrls });
     if (issue) return jsonResponse({ error: issue }, 422);
     if (String(item?.condition_notes ?? '').length > 1000) return jsonResponse({ error: 'Condition notes exceed the eBay 1,000-character limit.' }, 422);

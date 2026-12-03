@@ -197,15 +197,36 @@ export function processedItemPhotos(media: readonly string[], attributes: Record
  const accepted = Object.values(entries).filter((entry:any) => entry?.status === 'ready' && studioImageIsUsable(entry) && (media.includes(entry.originalUri) || media.includes(entry.enhancedUri))) as StudioResult[];
  return [...new Set(media.flatMap(uri => accepted.filter(entry => entry.originalUri === uri || entry.enhancedUri === uri).map(entry => entry.enhancedUri!)))];
 }
+export interface CaptureFrame {
+ version: 'sensor-frame-v1'; originalUri: string; storageUri: string; width: number; height: number; hash?: string; slotId?: string;
+}
+/** Legacy-safe framing metadata: stored crops stay tied to an inventory original. */
+export function captureFrames(attributes: Record<string,any>): CaptureFrame[] {
+ const frames = Array.isArray(attributes?._capture_frames) ? attributes._capture_frames : [];
+ return frames.filter((frame:any): frame is CaptureFrame => frame?.version === 'sensor-frame-v1' && typeof frame.originalUri === 'string' && typeof frame.storageUri === 'string' && frame.storageUri.startsWith('https://') && Number.isFinite(frame.width) && frame.width > 0 && Number.isFinite(frame.height) && frame.height > 0);
+}
+export function isCaptureFrame(uri: string, attributes: Record<string,any>): boolean {
+ return captureFrames(attributes).some(frame => frame.storageUri === uri);
+}
 export function originalForStudioImage(uri: string, attributes: Record<string,any>): string {
  const entries = attributes?._smart_studio_images;
  const match = entries && typeof entries === 'object' && !Array.isArray(entries) ? Object.values(entries).find((entry:any) => entry?.enhancedUri === uri && entry.status === 'ready' && studioImageIsUsable(entry)) as StudioResult | undefined : undefined;
- return match?.originalUri ?? uri;
+ const frame = captureFrames(attributes).find(value => value.storageUri === uri);
+ return match?.originalUri ?? frame?.originalUri ?? uri;
+}
+function marketplacePhotoForOriginal(original: string, attributes: Record<string,any>): string {
+ const frames = captureFrames(attributes).filter(frame => frame.originalUri === original);
+ const choice = attributes?._capture_photo_choices?.[original];
+ if (choice === original) return original;
+ if (typeof choice === 'string' && frames.some(frame => frame.storageUri === choice)) return choice;
+ return frames[frames.length - 1]?.storageUri ?? original;
 }
 export function preferredStudioImage(media:readonly string[],attributes:Record<string,any>):string|undefined {
  return preferredListingPhotos(media,attributes)[0];
 }
 export function preferredListingPhotos(media: readonly string[], attributes: Record<string,any>): string[] {
+ const frames = captureFrames(attributes);
+ if (frames.length) return originalListingPhotos(media,attributes).map(uri => marketplacePhotoForOriginal(uri,attributes));
  if (attributes?._stamp_suggestions != null) return originalListingPhotos(media,attributes);
  const processed = processedItemPhotos(media,attributes);
  if (processed.length) return processed; // Item-wide policy: never mix originals with processed views.
@@ -220,7 +241,7 @@ export function originalListingPhotos(media: readonly string[], attributes: Reco
  return [...new Set(media.filter(uri => typeof uri === 'string' && uri.startsWith('https://') && !derivatives.has(uri) && !/\/(?:studio|references)\//i.test(uri.split('?')[0])))];
 }
 export function availableListingPhotos(media: readonly string[], attributes: Record<string,any>): string[] {
- return [...new Set(originalListingPhotos(media,attributes).flatMap(uri => [uri,...(studioForOriginal(uri,attributes)?.enhancedUri ? [studioForOriginal(uri,attributes)!.enhancedUri!] : [])]))];
+ return [...new Set(originalListingPhotos(media,attributes).flatMap(uri => [uri,...captureFrames(attributes).filter(frame => frame.originalUri === uri).map(frame => frame.storageUri),...(studioForOriginal(uri,attributes)?.enhancedUri ? [studioForOriginal(uri,attributes)!.enhancedUri!] : [])]))];
 }
 /** Never upgrade, replace, drop or re-order an explicit seller selection. */
 export function selectedListingPhotos(media: readonly string[], attributes: Record<string,any>, selection: unknown = attributes?.ebay_listing_media): string[] {

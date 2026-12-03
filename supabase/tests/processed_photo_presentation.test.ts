@@ -39,3 +39,13 @@ Deno.test('a seller may select a subset while capture persistence remains indepe
  if (!processedListingPhotoIssue([original,rear],scoped,['https://foreign.test/photo.jpg'])) throw new Error('Foreign photos were accepted.');
  equal(processedListingPhotoIssue([original],{ ...attributes,_photo_pipeline:{ expected:[{ url:original }] } },[processed]),null);
 });
+
+Deno.test('persisted crops remain selectable only as item-bound presentation variants', () => {
+ const hash = 'a'.repeat(64);
+ const cropped = `https://storage.test/storage/v1/object/public/item-images/item-1/framed/front_${hash}.jpg`;
+ const framed = { _smart_studio_images: { front: entry }, _capture_frames: [{ version:'sensor-frame-v1', originalUri:original, storageUri:cropped, hash, width:1200, height:1200 }], _capture_photo_choices: { [original]: cropped } };
+ equal(availableListingPhotos([original],framed),[original,cropped,processed]);
+ equal(preferredListingPhotos([original],framed),[cropped]);
+ equal(selectedListingPhotos([original],framed,[original,cropped]),[original,cropped]);
+ if (processedListingPhotoIssue([original],framed,[original,cropped]) !== null) throw new Error('A stored crop was rejected before ownership verification.');
+});
