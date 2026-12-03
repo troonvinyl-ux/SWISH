@@ -20,7 +20,10 @@ test('unified and isolated niche APK builds install and verify Android 16 SDK', 
     expect(source).toContain('build-tools;36.0.0');
     expect(source).toContain('scripts/verify-android-sdk-config.mjs');
   }
-  expect(read('scripts/verify-apk.sh')).toContain("targetSdkVersion:'36'");
+  const verifier=read('scripts/verify-apk.sh');
+  expect(verifier).toContain("targetSdkVersion:'36'");
+  expect(verifier).toContain('v[0-9.]+ signer');
+  expect(verifier).toContain('Exactly one APK signer is required');
   expect(read('scripts/inspect-unified-apk.py')).toContain("'targetSdk': 36");
   expect(read('.github/workflows/build-swish-unified.yml')).toContain('bash scripts/verify-unified-apk.sh');
 });

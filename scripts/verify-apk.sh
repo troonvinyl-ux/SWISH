@@ -18,10 +18,24 @@ BUILD_TOOLS="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" > /tmp/swish-apk-signature.txt
 cat /tmp/swish-apk-signature.txt
 if [ -z "${SWISH_RELEASE_CERT_SHA256:-}" ]; then echo 'Expected persistent release certificate SHA-256 is required'; exit 1; fi
-ACTUAL_CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' /tmp/swish-apk-signature.txt | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+# Android Build Tools has used both the legacy `Signer #1` and the
+# scheme-specific `V2 Signer` labels. Parse either label, but still require the
+# expected persistent certificate rather than treating a missing value as valid.
+ACTUAL_CERT="$(awk '
+  tolower($0) ~ /^[[:space:]]*(signer #[0-9]+|v[0-9.]+ signer): certificate sha-?256 digest:/ {
+    value=$0
+    sub(/^.*:[[:space:]]*/, "", value)
+    gsub(/[:[:space:]]/, "", value)
+    print tolower(value)
+    exit
+  }
+' /tmp/swish-apk-signature.txt)"
 EXPECTED_CERT=$(printf '%s' "$SWISH_RELEASE_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-test -n "$ACTUAL_CERT"
-test "$ACTUAL_CERT" = "$EXPECTED_CERT" || { echo 'APK is not signed by the approved persistent certificate'; exit 1; }
+if [ -z "$ACTUAL_CERT" ] || [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
+ echo "APK is not signed by the approved persistent certificate: expected=$EXPECTED_CERT actual=${ACTUAL_CERT:-unavailable}"
+ exit 1
+fi
+test "$(awk -F: 'tolower($1) ~ /^[[:space:]]*number of signers[[:space:]]*$/ { value=$2; gsub(/[[:space:]]/, "", value); print value; exit }' /tmp/swish-apk-signature.txt)" = 1 || { echo 'Exactly one APK signer is required'; exit 1; }
 "$BUILD_TOOLS/aapt" dump badging "$APK" > /tmp/swish-apk-badging.txt
 node - "$NICHE" <<'NODE'
 const fs = require('node:fs');
