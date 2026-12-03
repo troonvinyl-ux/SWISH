@@ -31,6 +31,19 @@ test('native release inputs trigger the existing APK entry workflow',()=>{
  const paths=read('build-swish-release-apk.yml').on.push.paths;
  for(const path of ['app.json','app.config.js','eas.json','package.json','pnpm-lock.yaml','plugins/**','release/android-installed-baseline.json'])assert.ok(paths.includes(path));
 });
+test('private niche testing dispatcher restores Coin, Tech and Bike APK builds without changing the unified route',()=>{
+ const workflow=read('build-niche-apk.yml');
+ const input=workflow.on.workflow_dispatch.inputs.target;
+ assert.equal(input.default,'all');
+ assert.deepEqual(input.options,['all','coins','tech','bicycles']);
+ for(const [job,niche] of [['coin-flip','coins'],['tech-flip','tech'],['bike-flip','bicycles']]) {
+  assert.equal(workflow.jobs[job].uses,'./.github/workflows/_niche-android.yml');
+  assert.equal(workflow.jobs[job].with.niche,niche);
+  assert.equal(workflow.jobs[job].with.testing_signing,true);
+  assert.match(workflow.jobs[job].if,new RegExp(`inputs\\.target == 'all'.*inputs\\.target == '${niche}'`));
+ }
+ assert.equal(workflow.jobs.unified,undefined);
+});
 test('EAS profiles select the unified shell without invalid empty environment values',()=>{
  const eas=JSON.parse(fs.readFileSync('eas.json','utf8'));
  for(const name of ['unified-preview','unified-ios-testing','unified-store']) {
