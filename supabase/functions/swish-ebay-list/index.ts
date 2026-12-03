@@ -2317,7 +2317,7 @@ async function handleRequest(req: Request): Promise<Response> {
       resolvedMediaUrls = selectedListingPhotos(originals,reviseItem.attributes ?? {});
       const processedIssue = processedListingPhotoIssue(originals,reviseItem.attributes ?? {},resolvedMediaUrls);
       if (processedIssue) return jsonResponse({ success: false, error: processedIssue }, 422);
-      if (!await verifyPresentationPhotos(resolvedMediaUrls,originals,reviseItem.attributes ?? {},tenantId,specialistNiche(reviseItem.specialist_id) ?? '')) return jsonResponse({ success: false, error: 'Selected original or clean photos could not be verified for this inventory item.' }, 422);
+      if (!await verifyPresentationPhotos(resolvedMediaUrls,originals,reviseItem.attributes ?? {},tenantId,specialistNiche(reviseItem.specialist_id) ?? '',String(reviseItem.id))) return jsonResponse({ success: false, error: 'Selected original or clean photos could not be verified for this inventory item.' }, 422);
       const invalid = validateAntiqueListingBasics({ title, description, price: Number(price), quantity: Number(quantity), media: resolvedMediaUrls });
       if (invalid) return jsonResponse({ success: false, error: invalid }, 422);
     }
