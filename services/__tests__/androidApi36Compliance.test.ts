@@ -48,7 +48,7 @@ test('EAS exposes isolated APK and Android App Bundle profiles for all ten niche
 
 test('Android native builds keep runtime compatibility explicit and OTA review cannot publish alone', () => {
   const config = read('app.config.js');
-  expect(config).toContain('isolated-api36-v1');
+  expect(config).toContain('isolated-api36-v2');
   expect(config).toContain("runtimeVersion: { policy: 'fingerprint' }");
   expect(config).toContain("updates: { ...(baseConfig.updates || {}), enabled: false, checkAutomatically: 'NEVER' }");
   const ota = read('.github/workflows/publish-ota-update.yml');
