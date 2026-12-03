@@ -18,10 +18,18 @@ module.exports = ({ config }) => {
     : config.extra?.supabase;
   const easProjectId = process.env['EXPO_PROJECT_ID'] || process.env['EAS_PROJECT_ID'] || config.extra?.eas?.projectId;
   if (!selected && !masterAdminBuild && !testLabBuild && !easProjectId && !publicSupabase) return { ...config, name: 'SWISHFlip', extra: { ...(config.extra || {}), swishUnifiedBuild: true } };
+  // Private niche APKs must never load an update published for the production
+  // channel.  Use a separate preview channel for the testing signer, and bump
+  // the runtime whenever the isolated native/route baseline changes so a
+  // previously cached production update cannot be selected after an upgrade.
+  const releaseChannel = process.env['SWISH_RELEASE_CHANNEL'] || 'preview-unified';
+  const nicheChannel = selected
+    ? `${releaseChannel === 'production-unified' ? 'production' : 'preview'}-${selected}`
+    : releaseChannel;
   const otaConfig = easProjectId ? {
-    runtimeVersion: niche ? `${config.version || '1.0.0'}-${selected}-isolated-api36-v1` : { policy: 'appVersion' },
+    runtimeVersion: niche ? `${config.version || '1.0.0'}-${selected}-isolated-api36-v2` : { policy: 'appVersion' },
     updates: { ...config.updates, url: `https://u.expo.dev/${easProjectId}`, checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0,
-      requestHeaders: { 'expo-channel-name': `production-${selected || 'default'}` } },
+      requestHeaders: { 'expo-channel-name': nicheChannel } },
     extra: { ...(config.extra || {}), eas: { ...(config.extra?.eas || {}), projectId: easProjectId } },
   } : {};
   const configuredExtra = { ...(config.extra || {}), ...(publicSupabase ? { supabase: publicSupabase } : {}) };
@@ -81,7 +89,7 @@ module.exports = ({ config }) => {
     };
   }
   if (!niche) {
-    const channel = process.env['SWISH_RELEASE_CHANNEL'] || 'preview-unified';
+    const channel = releaseChannel;
     return { ...baseConfig, name: 'SWISHFlip',
       // Preserve original package, bundle ID and URI scheme. Never infer a new iOS identity.
       runtimeVersion: { policy: 'fingerprint' },
@@ -115,6 +123,6 @@ module.exports = ({ config }) => {
     scheme: niche.scheme,
     ios: { ...config.ios, bundleIdentifier: niche.iosBundleIdentifier },
     android: { ...config.android, package: niche.androidPackage, adaptiveIcon: { ...(config.android?.adaptiveIcon || {}), foregroundImage: productArtwork } },
-    extra: { ...(baseConfig.extra || {}), swishUnifiedBuild: false, swishNicheId: niche.id, swishAppScheme: niche.scheme },
+    extra: { ...(baseConfig.extra || {}), swishUnifiedBuild: false, swishNicheId: niche.id, swishAppScheme: niche.scheme, swishReleaseChannel: nicheChannel },
   };
 };

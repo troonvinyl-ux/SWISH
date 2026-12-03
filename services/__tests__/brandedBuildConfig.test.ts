@@ -30,6 +30,7 @@ describe('Branded Expo build configuration', () => {
   const originalExpoProjectId = process.env.EXPO_PROJECT_ID;
   const originalEasProjectId = process.env.EAS_PROJECT_ID;
   const originalOtaPublish = process.env.SWISH_OTA_PUBLISH;
+  const originalReleaseChannel = process.env.SWISH_RELEASE_CHANNEL;
   const originalPublicBackendUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
   const originalPublicBackendKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
@@ -47,6 +48,9 @@ describe('Branded Expo build configuration', () => {
 
     if (originalOtaPublish === undefined) delete process.env.SWISH_OTA_PUBLISH;
     else process.env.SWISH_OTA_PUBLISH = originalOtaPublish;
+
+    if (originalReleaseChannel === undefined) delete process.env.SWISH_RELEASE_CHANNEL;
+    else process.env.SWISH_RELEASE_CHANNEL = originalReleaseChannel;
 
     if (originalPublicBackendUrl === undefined) delete process.env.EXPO_PUBLIC_SUPABASE_URL;
     else process.env.EXPO_PUBLIC_SUPABASE_URL = originalPublicBackendUrl;
@@ -86,6 +90,21 @@ describe('Branded Expo build configuration', () => {
       expect(config.extra.preserveMe).toBe(true);
     },
   );
+
+  test('keeps testing niche APKs off production OTA channels and invalidates legacy cached updates', () => {
+    process.env.SWISH_NICHE = 'coins';
+    process.env.EXPO_PROJECT_ID = '00000000-0000-0000-0000-000000000000';
+    process.env.SWISH_RELEASE_CHANNEL = 'preview-unified';
+    const preview = configureApp({ config: BASE_CONFIG });
+    expect(preview.updates.requestHeaders['expo-channel-name']).toBe('preview-coins');
+    expect(preview.runtimeVersion).toMatch(/-coins-isolated-api36-v2$/);
+    expect(preview.extra.swishReleaseChannel).toBe('preview-coins');
+
+    process.env.SWISH_RELEASE_CHANNEL = 'production-unified';
+    const production = configureApp({ config: BASE_CONFIG });
+    expect(production.updates.requestHeaders['expo-channel-name']).toBe('production-coins');
+    expect(production.runtimeVersion).toBe(preview.runtimeVersion);
+  });
 
   test('keeps Master Admin on the unified native identity without a niche lock', () => {
     delete process.env.SWISH_NICHE;
