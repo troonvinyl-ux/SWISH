@@ -37,9 +37,9 @@ test('valuation reads item media once and starts independent discovery before AI
  const source=read('supabase/functions/swish-market-value/index.ts');
  const handler=source.split("withEdgeFunctionLogging('swish-market-value', async")[1];
  expect(handler).toBeDefined();
- expect(handler.match(/select\('media, specialist_id'\)/g)).toHaveLength(1);
+ expect(handler.match(/select\('media, specialist_id, attributes'\)/g)).toHaveLength(1);
  expect(handler).not.toContain("select('specialist_id')");
- expect(handler.indexOf("select('media, specialist_id')")).toBeLessThan(handler.indexOf('await getAndRefreshConnectorCreds'));
+ expect(handler.indexOf("select('media, specialist_id, attributes')")).toBeLessThan(handler.indexOf('await getAndRefreshConnectorCreds'));
  expect(handler.indexOf('const visualPromise=')).toBeLessThan(handler.indexOf('const [gemini, appToken] = await Promise.all'));
  expect(handler.indexOf('const canoaPromise=')).toBeLessThan(handler.indexOf('const [gemini, appToken] = await Promise.all'));
  for(const guard of ['requirePaidNiche','specialistNiche(owned.specialist_id) !== requestedNiche','itemProduct !== requestedProduct','valuation.insufficientSoldEvidence'])expect(source).toContain(guard);

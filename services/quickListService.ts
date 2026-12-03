@@ -105,7 +105,9 @@ export async function prepareQuickDraft(tenantId:string,nicheId:QuickListNiche,i
  const market=research.error?null:research.result,evidencePrice=automaticListingPrice(market);
  const estimates=copy.listing.quality?.estimates;
  const generated={...copy.listing,
-  recommended_price:evidencePrice||copy.listing.recommended_price,
+  // Listing copy is descriptive only. Never retain a model-proposed amount when
+  // live market evidence is unavailable: leave the draft price blank for review.
+  recommended_price:evidencePrice,
   floor_price:estimates?.quick_sale.amount??copy.listing.floor_price,
   ceiling_price:estimates?.patient_retail.amount??copy.listing.ceiling_price,
  };
