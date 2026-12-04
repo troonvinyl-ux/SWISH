@@ -44,6 +44,26 @@ test('private niche testing dispatcher restores Coin, Tech and Bike APK builds w
  }
  assert.equal(workflow.jobs.unified,undefined);
 });
+test('private niche OTA publication is preview-only and requires each signed niche baseline',()=>{
+ const workflow=read('publish-niche-ota.yml');
+ assert.equal(workflow.on.workflow_dispatch.inputs.target.default,'all');
+ assert.deepEqual(workflow.on.workflow_dispatch.inputs.target.options,['all','coins','tech','bicycles']);
+ assert.equal(workflow.on.workflow_dispatch.inputs.baseline_run.default,'47218332298');
+ const job=workflow.jobs.publish;
+ assert.equal(job.environment,'swish-ota-approval');
+ assert.equal(job.env.SWISH_RELEASE_CHANNEL,'preview-unified');
+ assert.equal(job.env.SWISH_OTA_PUBLISH,'1');
+ assert.deepEqual(job.strategy.matrix.include.map(item=>item.niche),['coins','tech','bicycles']);
+ assert.match(job.if,/inputs\.target == 'all'.*matrix\.niche/);
+ const steps=job.steps;
+ const baseline=steps.find(step=>step.name?.startsWith('Require compatibility with the signed APK baseline'));
+ const publish=steps.find(step=>step.name?.startsWith('Publish compatible niche update'));
+ assert.match(baseline.run,/runtimeVersion/);
+ assert.match(baseline.run,/android\?\.package/);
+ assert.match(baseline.run,/preview-\$\{niche\}/);
+ assert.match(publish.run,/--channel "\$channel"/);
+ assert.match(publish.run,/--environment preview/);
+});
 test('EAS profiles select the unified shell without invalid empty environment values',()=>{
  const eas=JSON.parse(fs.readFileSync('eas.json','utf8'));
  for(const name of ['unified-preview','unified-ios-testing','unified-store']) {

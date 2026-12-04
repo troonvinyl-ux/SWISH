@@ -1,0 +1,133 @@
+name: Publish approved private niche preview update
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Publish the current SWISH scanner and inventory experience to one niche or all three
+        required: true
+        type: choice
+        default: all
+        options: [all, coins, tech, bicycles]
+      baseline_run:
+        description: Successful signed niche APK workflow run used as the native runtime baseline
+        required: true
+        default: '47218332298'
+      message:
+        description: Release note (1–120 characters)
+        required: true
+        default: Current SWISH scanner and inventory update
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    if: ${{ inputs.target == 'all' || inputs.target == matrix.niche }}
+    environment: swish-ota-approval
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - niche: coins
+            artifact: swish-coins-apk
+          - niche: tech
+            artifact: swish-tech-apk
+          - niche: bicycles
+            artifact: swish-bicycles-apk
+    env:
+      SWISH_NICHE: ${{ matrix.niche }}
+      SWISH_RELEASE_CHANNEL: preview-unified
+      SWISH_OTA_PUBLISH: '1'
+      EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID || secrets.EXPO_PROJECT_ID || vars.EAS_PROJECT_ID || secrets.EAS_PROJECT_ID }}
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      BASELINE_RUN: ${{ inputs.baseline_run }}
+      OTA_MESSAGE: ${{ inputs.message }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          run-id: ${{ env.BASELINE_RUN }}
+          github-token: ${{ github.token }}
+          name: ${{ matrix.artifact }}
+          path: baseline
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Reproducible dependency installation
+        run: bash scripts/install-dependencies.sh
+      - name: Typecheck and verify the release workflow contract
+        run: |
+          npx tsc --noEmit
+          node --test scripts/release-workflow-contract.test.mjs
+      - name: Regression tests (mandatory OTA gate)
+        run: npx --yes jest@29.7.0 --config jest.config.ci.js --runInBand
+      - name: Load public Supabase configuration from repository .env when needed
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          if (!fs.existsSync('.env')) process.exit(0);
+          const values = Object.fromEntries(fs.readFileSync('.env', 'utf8').split(/\r?\n/).flatMap(raw => {
+            const match = raw.trim().match(/^(EXPO_PUBLIC_SUPABASE_URL|EXPO_PUBLIC_SUPABASE_ANON_KEY)\s*=\s*(.*)$/);
+            if (!match) return [];
+            return [[match[1], match[2].trim().replace(/^["']|["']$/g, '')]];
+          }));
+          const missing = ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY'].flatMap(key => !process.env[key] && values[key] ? [`${key}=${values[key]}`] : []);
+          if (missing.length) fs.appendFileSync(process.env.GITHUB_ENV, missing.join('\n') + '\n', { mode: 0o600 });
+          NODE
+      - name: Validate dispatch inputs and preview-only publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test -n "$EXPO_TOKEN" && test -n "$EXPO_PROJECT_ID"
+          test -n "$EXPO_PUBLIC_SUPABASE_URL" && test -n "$EXPO_PUBLIC_SUPABASE_ANON_KEY"
+          test -n "$OTA_MESSAGE" && test "${#OTA_MESSAGE}" -le 120
+          case "$SWISH_NICHE" in coins|tech|bicycles) ;; *) exit 1;; esac
+      - name: Prepare isolated route tree and resolve update configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/prepare-niche-routes.js
+          npx expo config --type public --json > resolved-config.json
+      - name: Require compatibility with the signed APK baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const niche = process.env.SWISH_NICHE;
+          const expectedChannel = `preview-${niche}`;
+          const baselinePath = path.join('baseline', `${niche}-runtime-config.json`);
+          const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
+          const current = JSON.parse(fs.readFileSync('resolved-config.json', 'utf8'));
+          const fail = message => { throw new Error(message); };
+          if (baseline.runtimeVersion !== current.runtimeVersion) fail(`Runtime mismatch: baseline ${baseline.runtimeVersion}, current ${current.runtimeVersion}`);
+          if (baseline.android?.package !== current.android?.package) fail('Android package differs from the signed baseline');
+          if (baseline.extra?.swishNicheId !== niche || current.extra?.swishNicheId !== niche) fail('Niche identity mismatch');
+          if (baseline.updates?.url !== current.updates?.url) fail('EAS update URL differs from the signed baseline');
+          if (baseline.updates?.requestHeaders?.['expo-channel-name'] !== expectedChannel) fail('Signed baseline is not on the expected preview channel');
+          if (current.updates?.requestHeaders?.['expo-channel-name'] !== expectedChannel) fail('Current update targets the wrong channel');
+          console.log(`Verified ${niche} runtime ${current.runtimeVersion} against signed baseline on ${expectedChannel}`);
+          NODE
+      - name: Publish compatible niche update
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel="preview-${SWISH_NICHE}"
+          npx --yes eas-cli@27.2.0 update --environment preview --platform android --channel "$channel" --message "$OTA_MESSAGE" --non-interactive --json > publication.json
+          test -s publication.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: swish-${{ matrix.niche }}-ota-publication
+          path: |
+            resolved-config.json
+            publication.json
+          if-no-files-found: error
+          retention-days: 90
