@@ -9,7 +9,7 @@ describe('Coin standalone home', () => {
     const routes = source('scripts/prepare-niche-routes.js');
     expect(routes).toContain("niche === 'coins'");
     expect(routes).toContain("CoinFlipperHome");
-    expect(routes).toContain("SharedNicheDashboard nicheId=\"");
+    expect(routes).toContain('SharedNicheDashboard');
   });
 
   test('reuses the shared scanner and Coin AI Studio rather than a web wrapper or duplicate workflow', () => {

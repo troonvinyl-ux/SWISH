@@ -56,7 +56,11 @@ describe('Build uses a physical route-tree boundary', () => {
       fs.cpSync(path.join(root, 'app'), path.join(temporary, 'app'), { recursive: true });
       const output = prepareNicheRoutes(niche, temporary);
       const home = fs.readFileSync(path.join(temporary, output, '(tabs)/index.tsx'), 'utf8');
-      expect(home).toContain('SharedNicheDashboard nicheId="' + niche + '"');
+      // Coin has an approved specialist landing page, while all other
+      // standalone products retain the shared dashboard shell.
+      expect(home).toContain(niche === 'coins'
+        ? 'CoinFlipperHome'
+        : 'SharedNicheDashboard nicheId="' + niche + '"');
       for (const [id, product] of Object.entries(NICHE_MODULES)) {
         if (id === niche) continue;
         expect(fs.existsSync(path.join(temporary, output, product.entry))).toBe(false);
