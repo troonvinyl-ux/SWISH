@@ -53,8 +53,8 @@ test('private niche OTA publication is preview-only and requires each signed nic
  assert.equal(job.environment,'swish-ota-approval');
  assert.equal(job.env.SWISH_RELEASE_CHANNEL,'preview-unified');
  assert.equal(job.env.SWISH_OTA_PUBLISH,'1');
- assert.deepEqual(job.strategy.matrix.include.map(item=>item.niche),['coins','tech','bicycles']);
- assert.match(job.if,/inputs\.target == 'all'.*matrix\.niche/);
+ assert.match(job.strategy.matrix,/fromJSON\(inputs\.target == 'coins'.*inputs\.target == 'tech'.*inputs\.target == 'bicycles'/);
+ assert.match(job.strategy.matrix,/swish-coins-apk.*swish-tech-apk.*swish-bicycles-apk/);
  const steps=job.steps;
  const baseline=steps.find(step=>step.name?.startsWith('Require compatibility with the signed APK baseline'));
  const publish=steps.find(step=>step.name?.startsWith('Publish compatible niche update'));

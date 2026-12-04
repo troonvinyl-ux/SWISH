@@ -21,19 +21,11 @@ permissions:
   actions: read
 jobs:
   publish:
-    if: ${{ inputs.target == 'all' || inputs.target == matrix.niche }}
     environment: swish-ota-approval
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - niche: coins
-            artifact: swish-coins-apk
-          - niche: tech
-            artifact: swish-tech-apk
-          - niche: bicycles
-            artifact: swish-bicycles-apk
+      matrix: ${{ fromJSON(inputs.target == 'coins' && '{"include":[{"niche":"coins","artifact":"swish-coins-apk"}]}' || inputs.target == 'tech' && '{"include":[{"niche":"tech","artifact":"swish-tech-apk"}]}' || inputs.target == 'bicycles' && '{"include":[{"niche":"bicycles","artifact":"swish-bicycles-apk"}]}' || '{"include":[{"niche":"coins","artifact":"swish-coins-apk"},{"niche":"tech","artifact":"swish-tech-apk"},{"niche":"bicycles","artifact":"swish-bicycles-apk"}]}') }}
     env:
       SWISH_NICHE: ${{ matrix.niche }}
       SWISH_RELEASE_CHANNEL: preview-unified
