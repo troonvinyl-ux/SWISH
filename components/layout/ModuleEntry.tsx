@@ -4,17 +4,19 @@ import { Redirect, useRouter } from 'expo-router';
 import { useModuleEntry } from '@/hooks/useModuleEntry';
 import type { ProductionNicheId } from '@/constants/niches';
 import { NICHE_MODULES } from '@/constants/niches';
+import { useApp } from '@/hooks/useApp';
 import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
 interface ModuleEntryProps { nicheId: ProductionNicheId }
 export function ModuleEntry({ nicheId }: ModuleEntryProps) {
  const { permitted, ready, waiting, error, retry } = useModuleEntry(nicheId); const router = useRouter();
+ const { fixedNicheId } = useApp();
  if (ready) return <Redirect href={'/(tabs)/index' as any} />;
  return <SafeAreaView style={styles.screen} edges={['top','bottom']}>
   <Text style={styles.title}>{NICHE_MODULES[nicheId].name}</Text>
   {waiting ? <><ActivityIndicator color={Colors.primary} /><Text style={styles.body}>Verifying access and loading this specialist…</Text></> : <>
    <Text accessibilityRole="alert" style={styles.body}>{error ?? (!permitted ? 'This module is not in your verified memberships.' : 'Module initialization did not complete.')}</Text>
    <Pressable onPress={() => { void retry(); }} style={({ pressed }) => [styles.button, { opacity: pressed ? 0.75 : 1 }]}><Text style={styles.buttonText}>Retry this workspace</Text></Pressable>
-   <Pressable onPress={() => router.replace('/swish' as any)} style={({ pressed }) => [styles.secondary, { opacity: pressed ? 0.75 : 1 }]}><Text style={styles.body}>Choose another workspace</Text></Pressable>
+   {!fixedNicheId ? <Pressable onPress={() => router.replace('/swish' as any)} style={({ pressed }) => [styles.secondary, { opacity: pressed ? 0.75 : 1 }]}><Text style={styles.body}>Choose another workspace</Text></Pressable> : null}
   </>}
  </SafeAreaView>;
 }

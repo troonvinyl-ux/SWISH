@@ -44,9 +44,14 @@ function prepareNicheRoutes(niche, root = path.resolve(__dirname, '..')) {
   }
   walk(source);
   for (const route of allowed) if (!kept.has(route)) throw new Error('Declared route missing: ' + route);
-  // All isolated APKs use the same home template. Bespoke pages remain in allowed routes.
-  const homeImport = "import { SharedNicheDashboard } from '@/components/feature/SharedNicheDashboard';";
-  save('(tabs)/index.tsx', homeImport + '\nexport default function NicheHomeScreen() { return <SharedNicheDashboard nicheId="' + niche + '" />; }\n');
+  // Product builds share the same route and service closure. Coin's product
+  // manifest explicitly owns coin-flipper.tsx as its authoritative native
+  // home: render that full production workspace in the tab shell so it keeps
+  // the five-area footer, scanner, inventory, Numista and eBay flows intact.
+  const homeSource = niche === 'coins'
+    ? "import CoinFlipperScreen from '../coin-flipper';\nexport default function CoinHomeScreen() { return <CoinFlipperScreen isHomeTab />; }\n"
+    : "import { SharedNicheDashboard } from '@/components/feature/SharedNicheDashboard';\nexport default function NicheHomeScreen() { return <SharedNicheDashboard nicheId=\"" + niche + "\" />; }\n";
+  save('(tabs)/index.tsx', homeSource);
   // TypeScript parses JSX; avoid regex accidentally consuming nested JSX options.
   const ts = require('typescript');
   for (const relative of [...kept].filter(file => file.endsWith('_layout.tsx'))) {

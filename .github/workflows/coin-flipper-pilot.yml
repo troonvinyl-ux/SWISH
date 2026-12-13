@@ -1,0 +1,27 @@
+name: Coin Flipper isolated Android pilot
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/index.tsx'
+      - 'app/coin-flipper.tsx'
+      - 'components/layout/ModuleEntry.tsx'
+      - 'contexts/AppContext.tsx'
+      - 'scripts/prepare-niche-routes.js'
+      - 'niche-modules.json'
+      - 'app.config.js'
+      - 'app.json'
+      - 'eas.json'
+      - '.github/workflows/_niche-android.yml'
+      - '.github/workflows/coin-flipper-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coin-pilot:
+    # Pilot only: one preview-signed APK, not a store submission or OTA push.
+    uses: ./.github/workflows/_niche-android.yml
+    with:
+      niche: coins
+      testing_signing: true
+    secrets: inherit
