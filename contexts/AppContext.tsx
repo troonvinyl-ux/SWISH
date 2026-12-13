@@ -102,6 +102,11 @@ export function AppProvider({children}:{children:ReactNode}){
    // New logins: one entitlement opens directly; multi/owner starts at the portfolio.
    // Subsequent membership refreshes preserve the explicitly selected, still-permitted module.
    const chosen=fixedNiche??(next.nicheIds.length===1&&!next.owner?next.nicheIds[0]:null);
+   // Never activate the portfolio/null scope from a fixed standalone app when
+   // its own niche is not granted. The backend remains the access authority.
+   if(fixedNiche&&!next.nicheIds.includes(fixedNiche)){
+    clearModule();setModuleError('This account is not entitled to this specialist app.');return;
+   }
    if(chosen&&next.nicheIds.includes(chosen)&&(first||activeRef.current!==chosen))await openModule(chosen);
    else if(!moduleLock.current&&(first||(activeRef.current!=='general'&&!next.nicheIds.includes(activeRef.current as ProductionNicheId)))){
     clearModule();const scoped=await activateModuleScope(account.id,null);if(valid()&&scoped.error)setModuleError(scoped.error);
