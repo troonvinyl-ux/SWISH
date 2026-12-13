@@ -362,9 +362,7 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
       <BrandArtwork nicheId="coins" />
       <InventoryAccountScope/>
       <Text style={{color: CF.textSub, fontSize: 13, lineHeight: 19}}>Keep a private collection or sell when you choose. Every coin stays in one record.</Text>
-      <Pressable onPress={()=>router.push('/lot-opportunity' as any)} accessibilityRole="button" accessibilityLabel="Evaluate a coin collection before buying" style={({pressed})=>[ht.periodDetail,pressed?{opacity:0.8}:null]}>
-        <MaterialIcons name="widgets" size={24} color={CF.gold}/><View style={{flex:1,gap:Spacing.xs}}><Text style={ht.periodDetailName}>Buying a whole collection?</Text><Text style={ht.periodDetailSub}>Add the list and bid. See what is worth your money.</Text></View><MaterialIcons name="arrow-forward" size={24} color={CF.gold}/>
-      </Pressable>
+
 
       <View style={ht.sectionHeading}>
         <Text style={ht.sectionLabel}>YOUR COLLECTION</Text>
@@ -397,6 +395,10 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
       </View>
 
       <NumisPathSupplies />
+
+      <Pressable onPress={()=>router.push('/lot-opportunity' as any)} accessibilityRole="button" accessibilityLabel="Evaluate a coin collection before buying" style={({pressed})=>[ht.periodDetail,pressed?{opacity:0.8}:null]}>
+        <MaterialIcons name="widgets" size={24} color={CF.gold}/><View style={{flex:1,gap:Spacing.xs}}><Text style={ht.periodDetailName}>Buying a whole collection?</Text><Text style={ht.periodDetailSub}>Add the list and bid. See what is worth your money.</Text></View><MaterialIcons name="arrow-forward" size={24} color={CF.gold}/>
+      </Pressable>
 
       <View style={ht.sectionHeading}>
         <Text style={ht.sectionLabel}>BROWSE BY CIVILISATION</Text>

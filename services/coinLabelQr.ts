@@ -6,7 +6,7 @@ export function buildCoinLabelMatrices(coins: readonly CollectionCoin[]): Map<st
   const writer = new QRCodeWriter();
   const matrices = new Map<string, LabelMatrix>();
   for (const coin of coins) {
-    const matrix = writer.encode(coinLabelCode(coin.id), BarcodeFormat.QR_CODE, 0, 0);
+    const matrix = writer.encode(coinLabelCode(coin.id), BarcodeFormat.QR_CODE, 0, 0, new Map());
     const size = matrix.getWidth();
     if (size !== matrix.getHeight()) throw new Error('Invalid QR dimensions');
     let path = '';

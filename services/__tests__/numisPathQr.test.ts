@@ -1,3 +1,4 @@
+import { BinaryBitmap, HybridBinarizer, QRCodeReader, RGBLuminanceSource } from '@zxing/library';
 import { coinLabelCode, findCoinByLabel, coinLabelHtml, type CollectionCoin } from '../coinCollectionTools';
 import { buildCoinLabelMatrices } from '../coinLabelQr';
 const id='01234567-89ab-cdef-0123-456789abcdef';
@@ -21,6 +22,14 @@ describe('NumisPath QR labels',()=>{
     const matrix=matrices.get(id)!;
     expect(matrix.size).toBeGreaterThan(21);
     expect(matrix.path).toMatch(/^M/);
+    const scale=5, width=matrix.size*scale;
+    const pixels=new Uint8ClampedArray(width*width).fill(255);
+    for (const match of matrix.path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) {
+      const x=Number(match[1])*scale, y=Number(match[2])*scale;
+      for(let dy=0;dy<scale;dy++) pixels.fill(0,(y+dy)*width+x,(y+dy)*width+x+scale);
+    }
+    const bitmap=new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(pixels,width,width)));
+    expect(new QRCodeReader().decode(bitmap,new Map()).getText()).toBe(coinLabelCode(id));
     const html=coinLabelHtml([coin],matrices);
     expect(html).toContain('class="qr"');
     expect(html).toContain(matrix.path);
