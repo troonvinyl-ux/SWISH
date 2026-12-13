@@ -348,7 +348,7 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
   const router = useRouter();
   const FEATURES = [
     { label: 'Scan Coin',     icon: 'photo-camera',   tab: 'capture'   as CFTab, pro: false, subtitle: 'Photograph both sides' },
-    { label: 'My Coins',      icon: 'inventory-2',    tab: null,                 pro: false, route: '/(tabs)/inventory', subtitle: 'Your collection' },
+    { label: 'My Coins',      icon: 'inventory-2',    tab: null,                 pro: false, route: '/(tabs)/inventory', subtitle: 'Organise, locate & print labels' },
     { label: 'Identify',      icon: 'auto-awesome',   tab: 'identify'  as CFTab, pro: false, subtitle: 'Catalogue evidence & research' },
     { label: 'Value',         icon: 'bar-chart',      tab: 'value'     as CFTab, pro: true, subtitle: 'Market evidence' },
     { label: 'Reference',     icon: 'menu-book',      tab: 'reference' as CFTab, pro: true, subtitle: 'Numista & catalogues' },
