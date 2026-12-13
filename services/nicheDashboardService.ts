@@ -35,7 +35,7 @@ const HERO_COPY: Record<ProductionNicheId, { headline: string; categories: strin
   beauty: { headline: 'Find the product. Check the details.', categories: 'Fragrance · Skincare · Makeup · Beauty' },
   trading_cards: { headline: 'Every card has potential.', categories: 'TCG · Sports · Editions · Collections', motto: 'IDENTIFY · REVIEW · VALUE · FLIP' },
   antiques: { headline: 'Discover the story. Value the evidence.', categories: 'Ceramics · Silver · Art · Decorative antiques', motto: 'IDENTIFY · VALUE · RESTORE · SELL' },
-  coins: { headline: 'Small details. Remarkable discoveries.', categories: 'Coins · Banknotes · Silver · Numismatics' },
+  coins: { headline: 'Your collection. Beautifully organised.', categories: 'Coins · Banknotes · Silver · Numismatics', motto: 'IDENTIFY : RECORD : SELL' },
   clothing: { headline: 'Turn fashion into opportunity.', categories: 'Vintage · Designer · Streetwear · Trainers', motto: 'IDENTIFY · VALUE · STYLE · SELL' },
   fossils: { headline: 'Discover a world before ours.', categories: 'Fossils · Minerals · Specimens · Provenance' },
   surplus_flip: { headline: 'Turn surplus into opportunity.', categories: 'Job lots · Pallets · Manifests · Clearance', motto: 'SOURCE · INSPECT · VALUE · FLIP' },

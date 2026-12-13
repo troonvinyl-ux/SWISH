@@ -1,13 +1,14 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
 import { Colors, Spacing, Radius } from '@/constants/theme';
-import { collectionCoins, coinTitle, coinReference, coinLocation, coinLabelHtml, supplyPlan, MAX_LABEL_BATCH } from '@/services/coinCollectionTools';
+import { collectionCoins, coinTitle, coinReference, coinLocation, coinLabelHtml, supplyPlan, MAX_LABEL_BATCH, findCoinByLabel } from '@/services/coinCollectionTools';
 import type { CollectionCoin } from '@/services/coinCollectionTools';
 import { coinSupplySearchUrl } from '@/services/coinSupplies';
 import type { HolderWindow } from '@/services/coinSupplies';
+import { SharedBarcodeScanner } from './SharedBarcodeScanner';
 
 export function NumisPathCollectionTools({ items, onOpenItem }: { items: readonly CollectionCoin[]; onOpenItem: (id: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -15,6 +16,9 @@ export function NumisPathCollectionTools({ items, onOpenItem }: { items: readonl
   const [unassigned, setUnassigned] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [printing, setPrinting] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const printLock = useRef(false);
   const coins = useMemo(() => collectionCoins(items), [items]);
   const visible = useMemo(() => coins.filter(coin =>
@@ -33,26 +37,36 @@ export function NumisPathCollectionTools({ items, onOpenItem }: { items: readonl
       return next;
     });
   }
-  async function print() {
+  async function print(withQr = true) {
     if (printLock.current || !chosen.length || Platform.OS === 'web') return;
     printLock.current = true; setPrinting(true);
     try {
-      await Print.printAsync({ html: coinLabelHtml(chosen), width: 595, height: 842 });
+      const matrices = withQr ? (await import('@/services/coinLabelQr')).buildCoinLabelMatrices(chosen) : undefined;
+      if (!mounted.current) return;
+      await Print.printAsync({ html: coinLabelHtml(chosen, matrices), width: 595, height: 842 });
     } catch {
-      Alert.alert('Print not completed', 'Check printer availability or try again. Your collection is unchanged.');
-    } finally { printLock.current = false; setPrinting(false); }
+      if (mounted.current) Alert.alert('Print not completed', 'Check printer availability, or try plain labels. Your collection is unchanged.');
+    } finally { printLock.current = false; if (mounted.current) setPrinting(false); }
   }
   async function browse(size: HolderWindow) {
     try { await Linking.openURL(coinSupplySearchUrl('flips', size)); }
     catch { Alert.alert('Unable to open retailer', 'Check your connection and try again.'); }
   }
+  function acceptLabel(value: string) {
+    if (!mounted.current) return;
+    setScanning(false);
+    const coin = findCoinByLabel(coins, value);
+    if (!coin) { Alert.alert('Label not found', 'This is not a NumisPath label for an available coin in your current collection. Refresh inventory or check the printed reference.'); return; }
+    close(); onOpenItem(coin.id);
+  }
   return <>
-    <Pressable accessibilityRole="button" onPress={() => setOpen(true)} style={styles.entry}>
+    <View style={styles.entryRow}><Pressable accessibilityRole="button" onPress={() => setOpen(true)} style={[styles.entry, styles.flex]}>
       <MaterialIcons name="folder-open" size={23} color={Colors.primary}/>
       <View style={styles.flex}><Text style={styles.title}>Organise &amp; print labels</Text><Text style={styles.detail}>{coins.length} coin records · {missing} without storage location</Text></View>
       <MaterialIcons name="chevron-right" size={22} color={Colors.primary}/>
-    </Pressable>
-    <Modal visible={open} animationType="slide" onRequestClose={close}>
+    </Pressable><Pressable accessibilityRole="button" accessibilityLabel="Scan a NumisPath QR label" onPress={() => setScanning(true)} style={styles.scanButton}><MaterialIcons name="qr-code-scanner" size={25} color={Colors.primary}/><Text style={styles.link}>Scan label</Text></Pressable></View>
+    {scanning ? <SharedBarcodeScanner title="Scan NumisPath label" onValue={acceptLabel} onClose={() => setScanning(false)}/> : null}
+    <Modal visible={open && !scanning} animationType="slide" onRequestClose={close}>
       <SafeAreaView style={styles.screen}>
         <View style={styles.header}><View style={styles.flex}><Text style={styles.title}>NumisPath · My collection</Text><Text style={styles.detail}>Find, organise and label your existing coins.</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close collection tools" onPress={close} style={styles.button}><MaterialIcons name="close" size={24} color={Colors.textPrimary}/></Pressable></View>
         <TextInput accessibilityLabel="Find by coin, reference or storage location" placeholder="Search coin, folder, pocket or box" placeholderTextColor={Colors.textTertiary} value={search} onChangeText={setSearch} style={styles.input}/>
@@ -77,8 +91,9 @@ export function NumisPathCollectionTools({ items, onOpenItem }: { items: readonl
             <View style={styles.actions}>{plan.holders.map(holder => <Pressable key={holder.size} accessibilityRole="link" accessibilityLabel={'Browse ' + holder.size + ' mm holders on Amazon UK'} onPress={() => { void browse(holder.size); }} style={styles.button}><Text style={styles.link}>{holder.count} × {holder.size} mm ↗</Text></Pressable>)}</View>
             {plan.manual ? <Text style={styles.detail}>{plan.manual} records need manual holder sizing (missing/large diameter or multiple coins).</Text> : null}
           </View> : null}
-          <Text style={styles.detail}>A4 cut-out labels, nominal 50 × 50 mm. Print at actual size and test on plain paper. No prices or private notes.</Text>
-          <Pressable accessibilityRole="button" disabled={!chosen.length || printing || Platform.OS === 'web'} onPress={() => { void print(); }} style={[styles.print, (!chosen.length || printing || Platform.OS === 'web') && {opacity: 0.5}]}><Text style={styles.printText}>{Platform.OS === 'web' ? 'Label printing available in mobile app' : printing ? 'Opening print dialog…' : 'Print ' + chosen.length + ' labels'}</Text></Pressable>
+          <Text style={styles.detail}>A4 cut-out labels, nominal 50 × 50 mm. Print at actual size and test on plain paper. QR codes contain only the coin record ID. No prices or private notes.</Text>
+          <Pressable accessibilityRole="button" disabled={!chosen.length || printing || Platform.OS === 'web'} onPress={() => { void print(); }} style={[styles.print, (!chosen.length || printing || Platform.OS === 'web') && {opacity: 0.5}]}><Text style={styles.printText}>{Platform.OS === 'web' ? 'Label printing available in mobile app' : printing ? 'Opening print dialog…' : 'Print ' + chosen.length + ' QR labels'}</Text></Pressable>
+          {Platform.OS !== 'web' ? <Pressable accessibilityRole="button" disabled={!chosen.length || printing} onPress={() => { void print(false); }} style={styles.button}><Text style={styles.link}>Print plain labels instead</Text></Pressable> : null}
         </View>
       </SafeAreaView>
     </Modal>
@@ -87,6 +102,8 @@ export function NumisPathCollectionTools({ items, onOpenItem }: { items: readonl
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background, padding: Spacing.base, gap: 8 },
   flex: { flex: 1 },
+  entryRow: { flexDirection: 'row', alignItems: 'stretch', backgroundColor: Colors.surface },
+  scanButton: { minWidth: 84, alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 6, borderLeftWidth: 1, borderColor: Colors.surfaceBorder },
   entry: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: Spacing.base, paddingVertical: 10, backgroundColor: Colors.surface, borderBottomWidth: 1, borderColor: Colors.surfaceBorder },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { color: Colors.textPrimary, fontWeight: '700', fontSize: 15 },

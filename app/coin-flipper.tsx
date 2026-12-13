@@ -67,19 +67,19 @@ import { NumisPathSupplies } from '@/components/feature/NumisPathSupplies';
 
 // ── Coin Flipper design tokens ────────────────────────────────────────────────
 const CF = {
-  black:       '#09080A',
-  surface:     '#111009',
-  surfaceHigh: '#1C180F',
-  border:      '#2C2510',
-  gold:        '#F5C842',
+  black:       '#091425',
+  surface:     '#142539',
+  surfaceHigh: '#1C3046',
+  border:      '#35455B',
+  gold:        '#E5BD68',
   goldBright:  '#FFD700',
   goldDim:     '#2A2000',
   goldMid:     '#C8A028',
   bronze:      '#CD7F32',
   cream:       '#F0E8D0',
   textPrimary: '#F0E8D0',
-  textSub:     '#9C8860',
-  textMuted:   '#5C5038',
+  textSub:     '#B8C5D4',
+  textMuted:   '#8898AB',
   success:     '#4CAF50',
   danger:      '#E53935',
   info:        '#42A5F5',
@@ -248,7 +248,7 @@ function CoinFlipperPaywall({ onBack }: { onBack: () => void }) {
           <MaterialIcons name="arrow-back" size={20} color={CF.gold} />
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <Text style={pw.headerTitle}>COIN FLIPPER</Text>
+          <Text style={pw.headerTitle}>NUMISPATH</Text>
           <Text style={pw.headerSub}>PRO</Text>
         </View>
         <View style={{ width: 36 }} />
@@ -260,19 +260,19 @@ function CoinFlipperPaywall({ onBack }: { onBack: () => void }) {
           <View style={pw.heroText}>
             <Text style={pw.heroTitle}>History Identified.</Text>
             <Text style={pw.heroTitle}>Opportunity Realised.</Text>
-            <Text style={pw.heroTagline}>ANCIENT COINS • REAL VALUES • SMARTER DECISIONS</Text>
+            <Text style={pw.heroTagline}>IDENTIFY : RECORD : SELL • SMARTER DECISIONS</Text>
           </View>
         </View>
         <Pressable
           onPress={handleUpgrade}
           disabled={upgrading}
           accessibilityRole="button"
-          accessibilityLabel={upgrading ? 'Opening checkout' : 'Upgrade to Coin Flipper Pro for £9.99 per month'}
+          accessibilityLabel={upgrading ? 'Opening checkout' : 'Upgrade to NumisPath Pro for £9.99 per month'}
           style={({ pressed }) => [pw.upgradeBtn, pressed && { opacity: 0.88 }, upgrading && { opacity: 0.7 }]}
         >
           <View style={pw.upgradeCrown}><MaterialIcons name="workspace-premium" size={18} color={CF.black} /></View>
           <View>
-            <Text style={pw.upgradeBtnText}>{upgrading ? 'Opening checkout…' : 'Upgrade to Coin Flipper Pro'}</Text>
+            <Text style={pw.upgradeBtnText}>{upgrading ? 'Opening checkout…' : 'Upgrade to NumisPath Pro'}</Text>
             <Text style={pw.upgradeBtnSub}>£9.99 / month · Cancel any time</Text>
           </View>
           {upgrading
@@ -347,9 +347,10 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
 }) {
   const router = useRouter();
   const FEATURES = [
-    { label: 'Scan Coin',     icon: 'photo-camera',   tab: 'capture'   as CFTab, pro: false, subtitle: 'Photograph both sides' },
-    { label: 'My Coins',      icon: 'inventory-2',    tab: null,                 pro: false, route: '/(tabs)/inventory', subtitle: 'Organise, locate & print labels' },
-    { label: 'Identify',      icon: 'auto-awesome',   tab: 'identify'  as CFTab, pro: false, subtitle: 'Catalogue evidence & research' },
+    { label: 'Identify',      icon: 'photo-camera',   tab: 'capture'   as CFTab, pro: false, subtitle: 'Photograph both sides' },
+    { label: 'Record',        icon: 'inventory-2',    tab: null,                 pro: false, route: '/(tabs)/inventory', subtitle: 'My coins, storage & QR labels' },
+    { label: 'Sell',          icon: 'sell',           tab: null,                 pro: false, route: '/(tabs)/listings', subtitle: 'Manage listings when ready' },
+    { label: 'Review ID',     icon: 'auto-awesome',   tab: 'identify'  as CFTab, pro: false, subtitle: 'Catalogue evidence & research' },
     { label: 'Value',         icon: 'bar-chart',      tab: 'value'     as CFTab, pro: true, subtitle: 'Market evidence' },
     { label: 'Reference',     icon: 'menu-book',      tab: 'reference' as CFTab, pro: true, subtitle: 'Numista & catalogues' },
     { label: 'List & Sell',   icon: 'sell',           tab: 'list_sell' as CFTab, pro: false, subtitle: 'Create eBay listing' },
@@ -360,12 +361,13 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={ht.content}>
       <BrandArtwork nicheId="coins" />
       <InventoryAccountScope/>
+      <Text style={{color: CF.textSub, fontSize: 13, lineHeight: 19}}>Keep a private collection or sell when you choose. Every coin stays in one record.</Text>
       <Pressable onPress={()=>router.push('/lot-opportunity' as any)} accessibilityRole="button" accessibilityLabel="Evaluate a coin collection before buying" style={({pressed})=>[ht.periodDetail,pressed?{opacity:0.8}:null]}>
         <MaterialIcons name="widgets" size={24} color={CF.gold}/><View style={{flex:1,gap:Spacing.xs}}><Text style={ht.periodDetailName}>Buying a whole collection?</Text><Text style={ht.periodDetailSub}>Add the list and bid. See what is worth your money.</Text></View><MaterialIcons name="arrow-forward" size={24} color={CF.gold}/>
       </Pressable>
 
       <View style={ht.sectionHeading}>
-        <Text style={ht.sectionLabel}>YOUR COIN WORKFLOW</Text>
+        <Text style={ht.sectionLabel}>YOUR COLLECTION</Text>
         <Text style={ht.sectionHint}>Identify : Record : Sell</Text>
       </View>
       <View style={ht.grid}>
@@ -421,11 +423,11 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
       })() : null}
 
       {!isPremium ? (
-        <Pressable onPress={onUpgrade} accessibilityRole="button" accessibilityLabel="Upgrade to Coin Flipper Pro for £9.99 per month" style={({ pressed }) => [ht.upgradeBanner, pressed && { opacity: 0.88 }]}>
+        <Pressable onPress={onUpgrade} accessibilityRole="button" accessibilityLabel="Upgrade to NumisPath Pro for £9.99 per month" style={({ pressed }) => [ht.upgradeBanner, pressed && { opacity: 0.88 }]}>
           <View style={ht.upgradeLeft}>
             <MaterialIcons name="workspace-premium" size={18} color={CF.black} />
             <View style={{ flex: 1 }}>
-              <Text style={ht.upgradeBannerText}>Unlock Coin Flipper Pro</Text>
+              <Text style={ht.upgradeBannerText}>Unlock NumisPath Pro</Text>
               <Text style={ht.upgradeBannerSub}>Islamic specialist · advanced market evidence · deeper references</Text>
             </View>
           </View>
@@ -437,7 +439,7 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
       ) : (
         <View style={ht.premiumConfirmed}>
           <MaterialIcons name="workspace-premium" size={15} color={CF.gold} />
-          <Text style={ht.premiumConfirmedText}>Coin Flipper Pro — all features unlocked</Text>
+          <Text style={ht.premiumConfirmedText}>NumisPath Pro — all features unlocked</Text>
         </View>
       )}
     </ScrollView>
@@ -734,7 +736,7 @@ function CaptureTab({
           /* ── STANDARD MODE: dedicated Coin Flipper capture experience ── */
           <>
             <View style={ct.captureHeader}>
-              <Pressable onPress={() => onTabSelect('home')} style={ct.captureBack} accessibilityRole="button" accessibilityLabel="Back to Coin Flipper home">
+              <Pressable onPress={() => onTabSelect('home')} style={ct.captureBack} accessibilityRole="button" accessibilityLabel="Back to NumisPath home">
                 <MaterialIcons name="arrow-back" size={21} color={CF.textPrimary} />
               </Pressable>
               <Text style={ct.captureTitle}>CAPTURE COIN</Text>
@@ -1351,7 +1353,7 @@ function ReferenceTab({ result, selectedPeriod, onPeriodSelect }: { result: AIId
       <PeriodBrowser onSelect={onPeriodSelect} selectedId={selectedPeriod} />
       <View style={rf.disclaimer}>
         <MaterialIcons name="info-outline" size={12} color={CF.textMuted} />
-        <Text style={rf.disclaimerText}>Reference links open external catalogues in your browser. Coin Flipper is not affiliated with these services.</Text>
+        <Text style={rf.disclaimerText}>Reference links open external catalogues in your browser. NumisPath is not affiliated with these services.</Text>
       </View>
     </ScrollView>
   );
@@ -1645,7 +1647,7 @@ class CaptureTabErrorBoundary extends React.Component<
           accessibilityRole="button"
           style={{ alignSelf: 'flex-start', backgroundColor: CF.gold, borderRadius: Radius.md, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md }}
         >
-          <Text style={{ color: CF.black, fontWeight: Typography.weight.bold }}>Return to Coin Flipper</Text>
+          <Text style={{ color: CF.black, fontWeight: Typography.weight.bold }}>Return to NumisPath</Text>
         </Pressable>
       </View>
     );
@@ -2051,7 +2053,7 @@ export default function CoinFlipperScreen({ isHomeTab = false }: { isHomeTab?: b
     if (quotaExceeded) {
       setAiError(
         `Monthly quota reached (${quotaExceeded.used}/${quotaExceeded.limit} free identifications). ` +
-        `Upgrade to Coin Flipper Pro for unlimited identifications.`,
+        `Upgrade to NumisPath Pro for unlimited identifications.`,
       );
       return;
     }
@@ -2190,10 +2192,10 @@ export default function CoinFlipperScreen({ isHomeTab = false }: { isHomeTab?: b
             <MaterialIcons name="arrow-back" size={20} color={CF.gold} />
           </Pressable>
         ) : <View style={{ width: 36 }} />}
-        <Pressable onPress={() => setActiveTab('home')} style={main.logoArea} hitSlop={4} accessibilityRole="button" accessibilityLabel="Coin Flipper home">
+        <Pressable onPress={() => setActiveTab('home')} style={main.logoArea} hitSlop={4} accessibilityRole="button" accessibilityLabel="NumisPath home">
           <View style={main.logoIcon}><MaterialIcons name="toll" size={14} color={CF.gold} /></View>
           <View>
-            <Text style={main.logoText}>COIN FLIPPER</Text>
+            <Text style={main.logoText}>NUMISPATH</Text>
             <Text style={main.logoSub}>ANCIENT COINS • REAL VALUES</Text>
           </View>
           {isPremium ? <View style={main.proBadge}><Text style={main.proBadgeText}>PRO</Text></View> : null}
@@ -2267,7 +2269,7 @@ export default function CoinFlipperScreen({ isHomeTab = false }: { isHomeTab?: b
       {!isPremium && activeTab !== 'home' ? (
         <View style={[main.upgradeBar, { paddingBottom: insets.bottom + 4 }]}>
           <MaterialIcons name="workspace-premium" size={13} color={CF.black} />
-          <Text style={main.upgradeBarText}>Upgrade to Coin Flipper Pro</Text>
+          <Text style={main.upgradeBarText}>Upgrade to NumisPath Pro</Text>
           <Pressable onPress={() => setShowPaywall(true)} style={main.upgradeBarBtn} accessibilityRole="button" accessibilityLabel="Upgrade to Pro for £9.99 per month">
             <Text style={main.upgradeBarBtnText}>£9.99/mo</Text>
           </Pressable>

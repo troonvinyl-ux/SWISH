@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "coins",
-  "name": "Coin Flipper",
+  "name": "NumisPath",
   "specialistIds": [
     "coins",
     "islamic_silver",
