@@ -348,7 +348,7 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
   const router = useRouter();
   const inventory = useInventory({}, { countsOnly: true });
   const verified = inventory.hasSnapshot && !inventory.syncError && !inventory.loading;
-  const FEATURES = [
+  const FEATURES: Array<{label:string;icon:string;tab:CFTab|null;pro:boolean;subtitle:string;route?:string;quick?:boolean}> = [
 
     { label: 'Review ID',     icon: 'auto-awesome',   tab: 'identify'  as CFTab, pro: false, subtitle: 'Catalogue evidence & research' },
     { label: 'Value',         icon: 'bar-chart',      tab: 'value'     as CFTab, pro: true, subtitle: 'Market evidence' },
