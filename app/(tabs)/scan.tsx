@@ -10,7 +10,7 @@ import { resolveProductionNiche } from '@/services/nicheRouting';
 export default function ScanScreen(){
  const router=useRouter();
  const {fixedNicheId,activeNicheId}=useApp();const niche=resolveProductionNiche(fixedNicheId??activeNicheId);
- const [selection,setSelection]=useState({niche:'',advanced:false});const advanced=selection.niche===niche&&selection.advanced;
+ const [selection,setSelection]=useState({niche:'',advanced:false});const advanced=selection.niche===niche?selection.advanced:niche==='coins';
  if(!niche)return <PremiumScanner tabPage/>;
  // Tunes Flip needs the dedicated scanner: it carries the photo flow and the
  // seller-selected Discogs release picker. Never send music sellers to the

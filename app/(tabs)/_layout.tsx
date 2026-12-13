@@ -13,17 +13,17 @@ interface LabelProps { label:string;focused:boolean;accent:string }
 function TabLabel({label,focused,accent}:LabelProps){return <Text style={[s.label,focused?{color:accent}:null]} numberOfLines={1} allowFontScaling={false}>{label}</Text>;}
 export default function TabLayout(){
  const insets=useSafeAreaInsets();const {activeNicheId,fixedNicheId}=useApp();const liveCount=useNicheListingCount();
- const id=resolveProductionNiche(fixedNicheId??activeNicheId);const antiques=id==='antiques';
- const accent=id==='collectibles'?Colors.primary:antiques?Colors.specialistGold:id?NICHES[id].color:Colors.primary;
- const tabBarStyle={height:Platform.select({ios:insets.bottom+60,android:insets.bottom+60,default:70}),paddingTop:Spacing.sm,paddingBottom:Platform.select({ios:insets.bottom+Spacing.sm,android:insets.bottom+Spacing.sm,default:Spacing.sm}),paddingHorizontal:Spacing.base,backgroundColor:antiques?Colors.specialistSurface:Colors.surface,borderTopWidth:1,borderTopColor:antiques?Colors.specialistBorder:Colors.surfaceBorder};
+ const id=resolveProductionNiche(fixedNicheId??activeNicheId);const antiques=id==='antiques';const coins=id==='coins';
+ const accent=coins?'#E5BD68':id==='collectibles'?Colors.primary:antiques?Colors.specialistGold:id?NICHES[id].color:Colors.primary;
+ const tabBarStyle={height:Platform.select({ios:insets.bottom+60,android:insets.bottom+60,default:70}),paddingTop:Spacing.sm,paddingBottom:Platform.select({ios:insets.bottom+Spacing.sm,android:insets.bottom+Spacing.sm,default:Spacing.sm}),paddingHorizontal:Spacing.base,backgroundColor:coins?'#0C1926':antiques?Colors.specialistSurface:Colors.surface,borderTopWidth:1,borderTopColor:coins?'#35455B':antiques?Colors.specialistBorder:Colors.surfaceBorder};
  const tabIcon=(label:string,icon:ComponentProps<typeof MaterialIcons>['name'],focused:boolean)=> <View style={[s.item,focused?{backgroundColor:accent+'18'}:null]}><View style={s.iconWrap}><MaterialIcons name={icon} size={22} color={focused?accent:Colors.textSecondary}/>{label==='Inventory'&&liveCount>0?<View style={s.badge}><Text style={s.badgeText}>{liveCount>99?'99+':liveCount}</Text></View>:null}</View><TabLabel label={label} focused={focused} accent={accent}/></View>;
  return <>
   {/* Keep the navigator mounted. Only module content/state changes on switching. */}
   <Tabs screenOptions={{headerShown:false,tabBarStyle,tabBarActiveTintColor:accent,tabBarInactiveTintColor:Colors.textSecondary,tabBarShowLabel:false}}>
    <Tabs.Screen name="index" options={{title:'Home',tabBarIcon:({focused})=>tabIcon('Home','home',focused)}}/>
-   <Tabs.Screen name="inventory" options={{title:'Inventory',tabBarIcon:({focused})=>tabIcon('Inventory','inventory-2',focused)}}/>
-   <Tabs.Screen name="scan" options={{title:'Scan',tabBarAccessibilityLabel:'Scan an item with the active specialist',tabBarIcon:()=> <View style={[s.camera,{backgroundColor:accent,shadowColor:accent}]}><MaterialIcons name="photo-camera" size={26} color={Colors.background}/></View>}}/>
-   <Tabs.Screen name="listings" options={{title:'Listings',tabBarIcon:({focused})=>tabIcon('Listings','sell',focused)}}/>
+   <Tabs.Screen name="inventory" options={{title:coins?'Record':'Inventory',tabBarIcon:({focused})=>tabIcon(coins?'Record':'Inventory','inventory-2',focused)}}/>
+   <Tabs.Screen name="scan" options={{title:coins?'Identify':'Scan',tabBarAccessibilityLabel:coins?'Identify and record a coin':'Scan an item with the active specialist',tabBarIcon:({focused})=>coins?tabIcon('Identify','photo-camera',focused):<View style={[s.camera,{backgroundColor:accent,shadowColor:accent}]}><MaterialIcons name="photo-camera" size={26} color={Colors.background}/></View>}}/>
+   <Tabs.Screen name="listings" options={{title:coins?'Sell':'Listings',tabBarIcon:({focused})=>tabIcon(coins?'Sell':'Listings','sell',focused)}}/>
    <Tabs.Screen name="account" options={{title:'More',tabBarIcon:({focused})=>tabIcon('More','menu',focused)}}/>
    <Tabs.Screen name="acquisitions" options={{href:null}}/>
    <Tabs.Screen name="insights" options={{href:null}}/>

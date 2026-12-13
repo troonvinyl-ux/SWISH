@@ -4,10 +4,10 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { COIN_SUPPLIES, HOLDER_WINDOW_OPTIONS, coinSupplySearchUrl } from '@/services/coinSupplies';
 import type { CoinSupplyId, HolderWindow } from '@/services/coinSupplies';
 
-const gold = '#F5C842';
-const cream = '#F0E8D0';
-const muted = '#B9AA8A';
-const border = '#2C2510';
+const gold = '#E5BD68';
+const cream = '#F7F1E4';
+const muted = '#B8C5D4';
+const border = '#35455B';
 
 /** A lightweight native catalogue, not an embedded retailer or shopping cart. */
 export function NumisPathSupplies() {
@@ -84,7 +84,7 @@ export function NumisPathSupplies() {
 }
 
 const styles = StyleSheet.create({
-  panel: { backgroundColor: '#111009', borderColor: border, borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
+  panel: { backgroundColor: '#0C1926', borderColor: border, borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
   header: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12, minHeight: 64 },
   copy: { flex: 1, gap: 4 },
   title: { color: gold, fontSize: 17, fontWeight: '700' },
@@ -95,7 +95,7 @@ const styles = StyleSheet.create({
   windowPicker: { gap: 6, paddingVertical: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: { borderColor: border, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, minHeight: 44, justifyContent: 'center' },
-  selectedChip: { borderColor: gold, backgroundColor: '#2A2000' },
+  selectedChip: { borderColor: gold, backgroundColor: '#302A1B' },
   chipText: { color: cream, fontSize: 13 },
   link: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   linkText: { color: gold, fontWeight: '600', fontSize: 14 },
