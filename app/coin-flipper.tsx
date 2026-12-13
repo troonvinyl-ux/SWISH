@@ -63,6 +63,7 @@ import { InventoryAccountScope } from '@/components/feature/InventoryAccountScop
 import { useInventory } from '@/hooks/useInventory';
 import { QuickListWorkspace } from '@/components/feature/QuickListWorkspace';
 import { MarketValueSummary } from '@/components/feature/MarketValueSummary';
+import { NumisPathSupplies } from '@/components/feature/NumisPathSupplies';
 
 // ── Coin Flipper design tokens ────────────────────────────────────────────────
 const CF = {
@@ -348,7 +349,7 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
   const FEATURES = [
     { label: 'Scan Coin',     icon: 'photo-camera',   tab: 'capture'   as CFTab, pro: false, subtitle: 'Photograph both sides' },
     { label: 'My Coins',      icon: 'inventory-2',    tab: null,                 pro: false, route: '/(tabs)/inventory', subtitle: 'Your collection' },
-    { label: 'Identify',      icon: 'auto-awesome',   tab: 'identify'  as CFTab, pro: false, subtitle: 'AI + catalogue evidence' },
+    { label: 'Identify',      icon: 'auto-awesome',   tab: 'identify'  as CFTab, pro: false, subtitle: 'Catalogue evidence & research' },
     { label: 'Value',         icon: 'bar-chart',      tab: 'value'     as CFTab, pro: true, subtitle: 'Market evidence' },
     { label: 'Reference',     icon: 'menu-book',      tab: 'reference' as CFTab, pro: true, subtitle: 'Numista & catalogues' },
     { label: 'List & Sell',   icon: 'sell',           tab: 'list_sell' as CFTab, pro: false, subtitle: 'Create eBay listing' },
@@ -365,7 +366,7 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
 
       <View style={ht.sectionHeading}>
         <Text style={ht.sectionLabel}>YOUR COIN WORKFLOW</Text>
-        <Text style={ht.sectionHint}>Capture · identify · verify · value · sell</Text>
+        <Text style={ht.sectionHint}>Identify : Record : Sell</Text>
       </View>
       <View style={ht.grid}>
         {FEATURES.map((f, index) => {
@@ -392,6 +393,8 @@ function HomeTab({ onTabSelect, isPremium, tenant, onUpgrade, onPeriodSelect, se
           );
         })}
       </View>
+
+      <NumisPathSupplies />
 
       <View style={ht.sectionHeading}>
         <Text style={ht.sectionLabel}>BROWSE BY CIVILISATION</Text>
