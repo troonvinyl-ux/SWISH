@@ -17,6 +17,8 @@ import { NICHES, type NicheConfig } from '@/constants/niches';
 import { resolveProductionNiche } from '@/services/nicheRouting';
 import { Colors, Typography, Spacing, Radius, Shadow } from '@/constants/theme';
 import type { InventoryTab, InventoryViewItem } from '@/services/inventoryViewService';
+import { NumisPathCollectionTools } from '@/components/feature/NumisPathCollectionTools';
+import { coinLocation } from '@/services/coinCollectionTools';
 
 const TABS: Array<{ id: InventoryTab; label: string; icon: string; color: string }> = [
  { id: 'stock', label: 'In Stock', icon: 'inventory-2', color: Colors.primary },
@@ -39,6 +41,7 @@ const InventoryCard = memo(function InventoryCard({ item, tab, config, busy, onO
    {packCode ? <Text style={[s.reference, { color }]}>EBAY REF {packCode}</Text> : null}
    <Text style={s.itemTitle} numberOfLines={2}>{item.canonical_title || 'Untitled'}</Text>
    {meta ? <Text style={s.sub} numberOfLines={1}>{meta}</Text> : null}
+   {config.id === 'coins' && coinLocation(item) ? <Text style={s.sub} numberOfLines={2}>{coinLocation(item)}</Text> : null}
    {item.attributes?._photo_pipeline && item.attributes._photo_pipeline.status !== 'complete' ? <Text accessibilityRole="alert" style={[s.sub, { color: Colors.warning }]}>Photos need retry · open this saved item</Text> : null}
    <View style={s.priceRow}><Text style={[s.status, { color }]}>{tab === 'live' ? 'Live on eBay' : TABS.find(value => value.id === tab)?.label}</Text>{Number(price) > 0 ? <Text style={[s.price, { color }]}>£{Number(price).toFixed(2)}</Text> : null}</View>
    {tab === 'live' && item.listing ? <View style={s.engagement}><MaterialIcons name="visibility" size={16} color={Colors.textSecondary}/><Text style={s.sub}>{item.listing.views ?? 0} views</Text><MaterialIcons name="star-border" size={16} color={Colors.textSecondary}/><Text style={s.sub}>{item.listing.watchers ?? 0} watchers</Text></View> : null}
@@ -66,7 +69,7 @@ export default function MasterInventoryScreen() {
  }, [requestedTab, state.ready, state.scope, state.setActiveTab]);
  const data = useMemo(() => orderInventory(state.views[state.activeTab].filter(item => {
   if (!effectiveSearch.trim()) return true;
-  const haystack = `${item.canonical_title} ${item.inventoryId ?? ''} ${item.catalogueNumber ?? ''} ${item.ruler ?? ''} ${item.denomination ?? ''} ${item.mint ?? ''} ${item.material ?? ''} ${item.folderNumber ?? ''} ${item.pocketPosition ?? ''} ${JSON.stringify(item.attributes)}`.toLowerCase();
+  const haystack = `${item.canonical_title} ${item.inventoryId ?? ''} ${item.catalogueNumber ?? ''} ${item.ruler ?? ''} ${item.denomination ?? ''} ${item.mint ?? ''} ${item.material ?? ''} ${item.folderNumber ?? ''} ${item.pocketPosition ?? ''} ${item.storageLocation ?? ''} ${JSON.stringify(item.attributes)}`.toLowerCase();
   return haystack.includes(effectiveSearch.trim().toLowerCase());
  }), order), [state.views, state.activeTab, effectiveSearch, order]);
  const selected = TABS.find(tab => tab.id === state.activeTab)!;
@@ -82,6 +85,7 @@ export default function MasterInventoryScreen() {
     {TABS.map(tab => { const active = state.activeTab === tab.id; const color = tab.id === 'stock' || tab.id === 'sold' ? config.color : tab.color; return <Pressable key={tab.id} hitSlop={4} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => state.setActiveTab(tab.id)} style={({pressed}) => [s.chip, { borderColor: active ? color : Colors.surfaceBorder }, pressed ? s.pressed : null]}><MaterialIcons name={tab.icon as any} size={18} color={active ? color : Colors.textTertiary}/><Text style={[s.chipText, { color: active ? color : Colors.textSecondary }]}>{tab.label} {displayKnown ? state.counts[tab.id] : '—'}</Text></Pressable>; })}
    </ScrollView></View>
    <View style={s.searchRow}><View style={s.searchWrap}><MaterialIcons name="search" size={20} color={Colors.textTertiary}/><TextInput accessibilityLabel={`Search ${config.terms.items}`} value={effectiveSearch} onChangeText={value => setSearch({scope: state.scope, value})} placeholder={`Search ${config.terms.items.toLowerCase()}...`} placeholderTextColor={Colors.textTertiary} style={s.input} autoCorrect={false}/>{effectiveSearch ? <Pressable accessibilityLabel="Clear search" onPress={() => setSearch({scope: state.scope, value: ''})} style={({pressed}) => [s.hBtn, pressed ? s.pressed : null]}><MaterialIcons name="close" size={20} color={Colors.textSecondary}/></Pressable> : null}</View><Pressable accessibilityRole="button" accessibilityLabel={`Order inventory by: ${inventoryOrderOptions.find(option => option.id === order)?.label}`} onPress={() => setShowOrder(true)} style={({pressed}) => [s.orderButton, pressed ? s.pressed : null]}><MaterialIcons name="sort" size={24} color={config.color}/></Pressable></View>
+   {id === 'coins' && state.ready && state.hasSnapshot && !state.error && !state.loading ? <NumisPathCollectionTools key={state.scope} items={state.allItems} onOpenItem={itemId => router.push(`/stock-listing/${itemId}` as any)} /> : null}
    {state.error ? <View style={s.syncError}><MaterialIcons name="error-outline" size={20} color={Colors.warning}/><Text accessibilityRole="alert" style={s.syncErrorText}>{state.error} Inventory is not confirmed empty.</Text><Pressable disabled={state.loading} onPress={() => void state.refresh()} style={({pressed}) => [s.hBtn, pressed || state.loading ? s.pressed : null]}><Text style={s.chipText}>Retry</Text></Pressable></View> : null}
    {priceRevision.error || priceRevision.notice ? <View style={s.syncError}><MaterialIcons name={priceRevision.error ? 'error-outline' : 'check-circle-outline'} size={20} color={priceRevision.error ? Colors.warning : Colors.success}/><Text accessibilityLiveRegion="polite" style={s.syncErrorText}>{priceRevision.error ?? priceRevision.notice}</Text></View> : null}
    <FlatList style={s.flex} data={data} keyExtractor={item => `${state.activeTab}-${item.id}-${item.listing?.id ?? ''}`} showsVerticalScrollIndicator={false} contentContainerStyle={s.list} refreshing={state.refreshing} onRefresh={state.refresh} initialNumToRender={8} maxToRenderPerBatch={8} windowSize={5}

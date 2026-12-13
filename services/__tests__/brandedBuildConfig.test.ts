@@ -17,7 +17,7 @@ const BASE_CONFIG = {
 };
 
 const BUILDS = {
-  coins: ['Coin Flipper', 'swish-coin-flipper', 'coinflipper', 'com.swish.coinflipper'],
+  coins: ['NumisPath', 'swish-coin-flipper', 'coinflipper', 'com.swish.coinflipper'],
   motocross: ['Flipper MX', 'swish-flipper-mx', 'flippermx', 'com.swish.flippermx'],
   bicycles: ['Bike Flipper', 'swish-bike-flipper', 'bikeflipper', 'com.swish.bikeflipper'],
   clothing: ['Threads Flip', 'swish-threads-flip', 'threadsflip', 'com.swish.threadsflip'],

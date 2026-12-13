@@ -104,9 +104,9 @@ export const NICHES: Record<NicheId, NicheConfig> = {
   },
   coins: {
     id: 'coins',
-    name: 'SWISH Coins',
+    name: 'NumisPath',
     shortName: 'Coins',
-    tagline: 'Identify, value and flip coins & collectibles',
+    tagline: 'Identify : Record : Sell',
     description: 'The complete platform for coin dealers, collectors, and resellers. AI identification, Numista verification, eBay valuation, and full order management.',
     icon: 'toll',
     color: '#F5C842',

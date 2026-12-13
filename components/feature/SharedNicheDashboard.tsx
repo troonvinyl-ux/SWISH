@@ -8,6 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import type { ProductionNicheId } from '@/constants/niches';
 import { getNicheHeaderArtwork } from '@/constants/nicheHeaderArtwork';
+import { NumisPathBrand } from './NumisPathBrand';
 import { Colors, Spacing, Radius, Typography, Shadow } from '@/constants/theme';
 import { useNicheDashboard } from '@/hooks/useNicheDashboard';
 import type { NicheDashboardAction } from '@/services/nicheDashboardService';
@@ -52,7 +53,7 @@ export const SharedNicheDashboard = memo(function SharedNicheDashboard({ nicheId
                 <Text style={s.title}>{content.name.toUpperCase()}</Text>
               </View>
             </View>
-            <View style={[s.banner, { height: dashboard.bannerHeight, borderColor: content.border }]}>
+            {nicheId === 'coins' ? <NumisPathBrand compact/> : <View style={[s.banner, { height: dashboard.bannerHeight, borderColor: content.border }]}>
               {artwork ? <Image source={artwork} contentFit="cover" contentPosition="center" transition={200}
                 accessibilityLabel={`${content.name} header artwork`} style={StyleSheet.absoluteFill} /> : null}
               <LinearGradient colors={[Colors.overlay20, Colors.overlay20, Colors.overlay80]} locations={[0, 0.45, 1]} style={StyleSheet.absoluteFill} />
@@ -60,7 +61,7 @@ export const SharedNicheDashboard = memo(function SharedNicheDashboard({ nicheId
                 <Text style={s.bannerTitle}>{content.headline}</Text>
                 <Text style={s.bannerDetail}>{content.categories}</Text>
               </View>
-            </View>
+            </View>}
             <View style={s.metrics}>
               <View style={s.stat}><Text style={[s.number, { color: content.accent }]}>{numbersUnavailable ? '—' : dashboard.stats.grandTotal}</Text><Text style={s.body}>Inventory</Text></View>
               <View style={s.stat}><Text style={[s.number, { color: content.accent }]}>{numbersUnavailable ? '—' : dashboard.stats.liveCount}</Text><Text style={s.body}>Live</Text></View>
