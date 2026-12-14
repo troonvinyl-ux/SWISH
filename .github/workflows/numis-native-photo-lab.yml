@@ -1,0 +1,127 @@
+name: NumisPath isolated native photographic lab
+on:
+  push:
+    branches: [feat/numispath-native-photographic-engine, feat/numispath-native-photographic-engine-lab]
+    paths:
+      - 'photographic-proof-lab/**'
+      - '.github/workflows/numis-native-photo-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: numis-native-photo-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: photographic-proof-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: npm test
+      - run: pip install -r scripts/requirements.txt
+      - run: python scripts/test_reference.py
+      - name: Record unverified original-photo gate
+        shell: bash
+        run: |
+          mkdir -p build-evidence
+          printf '%s\n' '{"productionAccepted":false,"deviceAcceptance":false,"originalFixtureGate":"BLOCKED: original photographs not committed to public repository","onnxWeights":"not distributed in public builds"}' > build-evidence/gate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: numis-photo-contract-evidence
+          path: photographic-proof-lab/build-evidence
+          if-no-files-found: warn
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: photographic-proof-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Resolve lab lock once and install isolated dependencies
+        run: |
+          if [ ! -f package-lock.json ]; then npm install --package-lock-only --ignore-scripts; fi
+          npm ci
+      - name: Validate module resolution and generate native project
+        run: |
+          mkdir -p build-evidence
+          npx expo-modules-autolinking resolve --platform android > build-evidence/autolinking-android.json
+          grep -q 'NumisPhotoProofModule' build-evidence/autolinking-android.json
+          npx expo prebuild --platform android --clean --no-install
+      - name: Compile separately identified debug APK
+        working-directory: photographic-proof-lab/android
+        run: ./gradlew assembleDebug --no-daemon --max-workers=2
+      - name: Validate APK identity and signer
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging "$apk" > build-evidence/apk-badging.txt
+          grep -q "package: name='com.swish.numisphotolab'" build-evidence/apk-badging.txt
+          "$tools/apksigner" verify --print-certs "$apk" > build-evidence/apk-signer.txt
+          sha256sum "$apk" > build-evidence/apk-sha256.txt
+          printf '%s\n' "$GITHUB_SHA" > build-evidence/source-sha.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: numis-isolated-android-build
+          path: |
+            photographic-proof-lab/android/app/build/outputs/apk/debug/app-debug.apk
+            photographic-proof-lab/build-evidence
+            photographic-proof-lab/package-lock.json
+          if-no-files-found: warn
+          retention-days: 14
+  ios-compile:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: photographic-proof-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve lab lock and install
+        run: |
+          if [ ! -f package-lock.json ]; then npm install --package-lock-only --ignore-scripts; fi
+          npm ci
+      - name: Generate native project and install pods
+        run: |
+          mkdir -p build-evidence
+          npx expo-modules-autolinking resolve --platform apple > build-evidence/autolinking-ios.json
+          grep -q 'NumisPhotoProofModule' build-evidence/autolinking-ios.json
+          npx expo prebuild --platform ios --clean --no-install
+          cd ios
+          pod install
+      - name: Compile unsigned iOS simulator target (not a device build)
+        run: |
+          set -o pipefail
+          workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' | head -1)
+          scheme=$(basename "$workspace" .xcworkspace)
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tee build-evidence/ios-build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: numis-ios-compilation-evidence
+          path: |
+            photographic-proof-lab/build-evidence
+            photographic-proof-lab/package-lock.json
+          if-no-files-found: warn
+          retention-days: 14
