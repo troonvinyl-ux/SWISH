@@ -15,7 +15,7 @@ permissions:
   contents: read
 concurrency:
   group: numis-photo-proof-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   contracts:
     if: github.ref == 'refs/heads/feat/numispath-native-photographic-engine'
@@ -86,7 +86,7 @@ jobs:
         run: npx expo prebuild --platform android --clean --no-install
       - name: Compile embedded release APK with test signer
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon --max-workers=2 -Dorg.gradle.jvmargs='-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8'
+        run: ./gradlew assembleRelease --stacktrace --no-daemon --max-workers=2 -Dorg.gradle.jvmargs='-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8'
       - name: Verify APK identity, signature and autolinking
         shell: bash
         run: |
