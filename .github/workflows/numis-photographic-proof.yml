@@ -1,0 +1,152 @@
+name: NumisPath isolated photographic proof
+on:
+  push:
+    branches: [feat/numispath-native-photographic-engine]
+    paths:
+      - 'photographic-proof/**'
+      - 'photographic-proof-app/**'
+      - 'services/numisPhotoProofService.ts'
+      - 'hooks/useNumisPhotoProof.ts'
+      - 'components/feature/NumisPhotoProof.tsx'
+      - 'test-lab/studio/**'
+      - '.github/workflows/numis-photographic-proof.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: numis-photo-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    if: github.ref == 'refs/heads/feat/numispath-native-photographic-engine'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test photographic-proof/config.test.cjs
+      - run: python -m py_compile photographic-proof/run-onnx-reference.py
+  photographic-reference:
+    if: github.ref == 'refs/heads/feat/numispath-native-photographic-engine'
+    runs-on: ubuntu-latest
+    env:
+      SWISH_COIN_POC: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check original fixtures before inference
+        run: |
+          if [ ! -f test-lab/studio/flint-1813-obverse.jpeg ] || [ ! -f test-lab/studio/flint-1813-reverse.jpeg ]; then
+            python photographic-proof/run-onnx-reference.py
+          fi
+      - run: node photographic-proof/prepare-native.mjs
+      - run: pip install numpy==1.26.4 Pillow==11.1.0 onnxruntime==1.23.1
+      - run: python photographic-proof/run-onnx-reference.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: numis-onnx-reference-evidence
+          path: photographic-proof/build-evidence
+          if-no-files-found: warn
+          retention-days: 14
+  android:
+    if: github.ref == 'refs/heads/feat/numispath-native-photographic-engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SWISH_COIN_POC: '1'
+      EXPO_NO_GIT_STATUS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile --prefer-offline
+      - name: Add exact prototype-only dependency to disposable checkout
+        run: pnpm add --save-exact jszip@3.10.1
+      - run: node photographic-proof/prepare-native.mjs
+      - run: node --test photographic-proof/config.test.cjs
+      - name: Bundle isolated app
+        run: npx expo export --platform android --output-dir /tmp/numis-proof-bundle
+      - name: Generate native project
+        run: npx expo prebuild --platform android --clean --no-install
+      - name: Compile embedded release APK with test signer
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon --max-workers=2 -Dorg.gradle.jvmargs='-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8'
+      - name: Verify APK identity, signature and autolinking
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging "$apk" > photographic-proof/build-evidence/apk-badging.txt
+          grep -q "package: name='com.swish.inventory.photoproof'" photographic-proof/build-evidence/apk-badging.txt
+          "$tools/apksigner" verify --print-certs "$apk" > photographic-proof/build-evidence/apk-signer.txt
+          grep -R 'NumisPhotoProofModule' android/app/build/generated > photographic-proof/build-evidence/autolinking.txt
+          sha256sum "$apk" > photographic-proof/build-evidence/apk-sha256.txt
+          cp pnpm-lock.yaml photographic-proof/build-evidence/pnpm-lock.evaluation.yaml
+          printf '%s\n' "$GITHUB_SHA" > photographic-proof/build-evidence/source-sha.txt
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: numis-photo-proof-test-apk
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            photographic-proof/build-evidence
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: numis-android-build-diagnostics
+          path: photographic-proof/build-evidence
+          if-no-files-found: warn
+  ios:
+    if: github.ref == 'refs/heads/feat/numispath-native-photographic-engine'
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      SWISH_COIN_POC: '1'
+      EXPO_NO_GIT_STATUS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile --prefer-offline
+      - run: pnpm add --save-exact jszip@3.10.1
+      - run: node photographic-proof/prepare-native.mjs
+      - run: npx expo export --platform ios --output-dir /tmp/numis-proof-bundle
+      - run: npx expo prebuild --platform ios --clean --no-install
+      - run: pod install --project-directory=ios
+      - name: Compile unsigned simulator app (not iPhone acceptance)
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          test -n "$workspace"
+          scheme=$(basename "$workspace" .xcworkspace)
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/numis-proof-ios CODE_SIGNING_ALLOWED=NO build 2>&1 | tee photographic-proof/build-evidence/ios-build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: numis-ios-simulator-build-evidence
+          path: photographic-proof/build-evidence
+          if-no-files-found: warn
+          retention-days: 14
