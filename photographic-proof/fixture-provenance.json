@@ -1,0 +1,14 @@
+{
+  "source": "Owner export .onspace/assets.json (binary payloads omitted)",
+  "files": {
+    "flint-1813-obverse.jpeg": {
+      "size": 920312,
+      "etag": "2418c1b680bc091ddc47c1ed6699c2bc"
+    },
+    "flint-1813-reverse.jpeg": {
+      "size": 978086,
+      "etag": "f62aa8fbe1c2bef43164ece7ea6a7a34"
+    }
+  },
+  "note": "ETags are source metadata, not independently verified signatures. Preserve actual original bytes; new captures require separately documented provenance."
+}
