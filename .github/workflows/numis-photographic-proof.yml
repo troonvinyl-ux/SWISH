@@ -80,7 +80,7 @@ jobs:
       - run: node photographic-proof/prepare-native.mjs
       - run: node --test photographic-proof/config.test.cjs
       - name: Bundle isolated app
-        run: npx expo export --platform android --output-dir /tmp/numis-proof-bundle
+        run: npx expo export --platform android --output-dir dist/numis-proof-bundle
       - name: Generate native project
         run: npx expo prebuild --platform android --clean --no-install
       - name: Compile embedded release APK with test signer
@@ -132,7 +132,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --prefer-offline
       - run: pnpm add --save-exact jszip@3.10.1
       - run: node photographic-proof/prepare-native.mjs
-      - run: npx expo export --platform ios --output-dir /tmp/numis-proof-bundle
+      - run: npx expo export --platform ios --output-dir dist/numis-proof-bundle
       - run: npx expo prebuild --platform ios --clean --no-install
       - run: pod install --project-directory=ios
       - name: Compile unsigned simulator app (not iPhone acceptance)
