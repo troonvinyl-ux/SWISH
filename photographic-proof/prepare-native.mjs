@@ -7,6 +7,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 if (process.env.SWISH_COIN_POC !== '1') throw Error('Explicit SWISH_COIN_POC=1 required');
 const target = path.join(root, 'modules/numis-photo-proof');
 if (fs.existsSync(target)) throw Error('Prototype module already exists; use a clean build checkout.');
+const visionOnly = process.env.NUMIS_APPLE_VISION_ONLY === '1';
+if (visionOnly) {
+  if (process.env.NUMIS_IOS_ONNX === '1') throw Error('Conflicting Apple Vision-only and iOS ONNX build flags');
+  fs.cpSync(path.join(root, 'photographic-proof/native'), target, { recursive: true });
+  const evidence = path.join(root, 'photographic-proof/build-evidence');
+  fs.mkdirSync(evidence, { recursive: true });
+  fs.writeFileSync(path.join(evidence, 'engines.json'), JSON.stringify({ platform: 'ios', included: ['apple-vision'], excluded: { 'onnx-u2netp': 'External ONNX pod download failed TLS hostname verification; independent optional engine disabled' }, sourceSha: process.env.GITHUB_SHA || 'local-unverified', commercialApproval: false }, null, 2));
+  console.log('Apple Vision-only native module prepared; no external model download.');
+  process.exit(0);
+}
 const url = 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx';
 const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
 if (!response.ok) throw Error('Evaluation model download failed: ' + response.status);

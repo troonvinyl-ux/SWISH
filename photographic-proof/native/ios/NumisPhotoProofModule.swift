@@ -4,14 +4,32 @@ import Vision
 import CoreImage
 import ImageIO
 import CryptoKit
+#if canImport(onnxruntime_objc)
 import onnxruntime_objc
+#endif
 
 // Phase 1 evaluation only. All work runs on a serial background queue.
 public class NumisPhotoProofModule: Module {
   private let queue = DispatchQueue(label: "numis.photo.proof", qos: .userInitiated)
   private let renderer = CIContext(options: [.cacheIntermediates: false])
+  #if canImport(onnxruntime_objc)
   private var environment: ORTEnv?
   private var session: ORTSession?
+  #endif
+  private var onnxAvailable: Bool {
+    #if canImport(onnxruntime_objc)
+    return resource("u2netp", "onnx") != nil
+    #else
+    return false
+    #endif
+  }
+  private func prepareOnnx() throws {
+    #if canImport(onnxruntime_objc)
+    _ = try loadOnnx()
+    #else
+    throw failure("ONNX is not included in this Apple Vision-only build")
+    #endif
+  }
   private let algorithm = "numis-photo-proof-v1-native-rgb-mask"
   private func now() -> Double { ProcessInfo.processInfo.systemUptime * 1000 }
   private func failure(_ message: String) -> NSError { NSError(domain: "NumisPhotoProof", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
@@ -27,6 +45,7 @@ public class NumisPhotoProofModule: Module {
     return hash
   }
   private func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+  #if canImport(onnxruntime_objc)
   private func loadOnnx() throws -> ORTSession {
     if let session { return session }
     guard let url = resource("u2netp", "onnx") else { throw failure("Evaluation model is not bundled. A new native build is required.") }
@@ -36,6 +55,7 @@ public class NumisPhotoProofModule: Module {
     let loaded = try ORTSession(env: env, modelPath: url.path, sessionOptions: options)
     environment = env; session = loaded; return loaded
   }
+  #endif
   public func definition() -> ModuleDefinition {
     Name("NumisPhotoProof")
     AsyncFunction("capabilitiesAsync") { () -> [[String: Any]] in
@@ -44,14 +64,14 @@ public class NumisPhotoProofModule: Module {
       return [
         ["engine": "apple-vision", "available": apple, "reason": "Apple foreground instance masks require iOS 17+. Real-device evaluation required."],
         ["engine": "mlkit-subject", "available": false, "reason": "Google subject segmentation is Android-only; not person/selfie segmentation."],
-        ["engine": "onnx-u2netp", "available": self.resource("u2netp", "onnx") != nil, "reason": "Bundled evaluation weights; commercial redistribution approval pending."]
+        ["engine": "onnx-u2netp", "available": self.onnxAvailable, "reason": self.onnxAvailable ? "Bundled evaluation weights; commercial redistribution approval pending." : "ONNX unavailable in this Apple Vision-only build."]
       ]
     }
     AsyncFunction("prepareAsync") { (engine: String, promise: Promise) in
       self.queue.async {
         do {
           let started = self.now()
-          if engine == "onnx-u2netp" { _ = try self.loadOnnx() }
+          if engine == "onnx-u2netp" { try self.prepareOnnx() }
           else if engine != "apple-vision" { throw self.failure("Unsupported engine on this device") }
           promise.resolve(["ready": true, "modelLoadMs": self.now()-started])
         } catch { promise.reject("PROOF_PREPARE", error.localizedDescription) }
@@ -101,6 +121,7 @@ public class NumisPhotoProofModule: Module {
     return stride(from: 0, to: pixels.count, by: 4).map { pixels[$0] }
   }
   private func onnxMask(_ image: CGImage) throws -> [UInt8] {
+    #if canImport(onnxruntime_objc)
     let size = 320, n = size*size, pixels = try rgba(image, width: size, height: size)
     var maximum: Float = 1
     for p in 0..<n { for c in 0..<3 { maximum = max(maximum, Float(pixels[p*4+c])) } }
@@ -123,6 +144,9 @@ public class NumisPhotoProofModule: Module {
     for p in 0..<n { let a = UInt8(max(0,min(255,Int(((values[p]-low)/(high-low)*255).rounded())))); mask[p*4] = a; mask[p*4+1] = a; mask[p*4+2] = a }
     let small = try cgImage(mask,size,size), full = try rgba(small, width: image.width, height: image.height)
     return stride(from: 0, to: full.count, by: 4).map { full[$0] }
+    #else
+    throw failure("ONNX is not included in this Apple Vision-only build")
+    #endif
   }
   private func export(_ image: CGImage, _ url: URL, jpeg: Bool = false) throws {
     guard let destination = CGImageDestinationCreateWithURL(url as CFURL, jpeg ? "public.jpeg" as CFString : "public.png" as CFString, 1, nil) else { throw failure("Photograph file could not be created") }
@@ -150,7 +174,7 @@ public class NumisPhotoProofModule: Module {
     guard hash(try Data(contentsOf: original)) == sourceHash else { throw failure("Original archive hash mismatch") }
     let archiveMs = now()-started
     let version: String
-    if engine == "onnx-u2netp" { version = try modelVersion() }
+    if engine == "onnx-u2netp" { guard onnxAvailable else { throw failure("ONNX unavailable in this build") }; version = try modelVersion() }
     else { version = "apple-vision-revision1-iOS-\(ProcessInfo.processInfo.operatingSystemVersionString)" }
     let output = root.appendingPathComponent("\(engine)-\(algorithm)-\(version)", isDirectory: true)
     try fm.createDirectory(at: output, withIntermediateDirectories: true)
@@ -161,7 +185,7 @@ public class NumisPhotoProofModule: Module {
       return hash(bytes) == hashes[name]
     }) { cached["cached"] = true; return cached }
     let decodeStarted = now(), image = try decode(bytes), decodeMs = now()-decodeStarted
-    let loadStarted = now(); if engine == "onnx-u2netp" { _ = try loadOnnx() }; let modelLoadMs = now()-loadStarted
+    let loadStarted = now(); if engine == "onnx-u2netp" { try prepareOnnx() }; let modelLoadMs = now()-loadStarted
     let inferenceStarted = now(); let alpha: [UInt8]
     if engine == "onnx-u2netp" { alpha = try onnxMask(image) }
     else if #available(iOS 17.0, *) { alpha = try visionMask(image) }

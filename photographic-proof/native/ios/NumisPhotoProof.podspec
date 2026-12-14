@@ -10,9 +10,10 @@ Pod::Spec.new do |s|
   s.source = { :git => '' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.dependency 'onnxruntime-objc', '1.23.0'
+  # Apple Vision is independent of the external ONNX binary distribution.
+  s.dependency 'onnxruntime-objc', '1.23.0' if ENV['NUMIS_IOS_ONNX'] == '1'
   s.frameworks = 'Vision', 'CoreImage', 'ImageIO', 'Accelerate'
   s.source_files = '**/*.{h,m,mm,swift}'
-  s.resource_bundles = { 'NumisPhotoProofAssets' => ['Resources/*'] }
+  s.resource_bundles = { 'NumisPhotoProofAssets' => ['Resources/*'] } if ENV['NUMIS_IOS_ONNX'] == '1'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'SWIFT_VERSION' => '5.0' }
 end

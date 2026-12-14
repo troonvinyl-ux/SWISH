@@ -13,3 +13,7 @@ Import both original faces via the file picker. Prepare Google ML Kit while onli
 ## Local verification
 
 `node --test photographic-proof/config.test.cjs` checks distinct identities, no cloud/OTA, fail-closed flags, and source wiring. Python syntax and Swift parse are not native compilation. The actual Android and iOS SDK builds and device evidence remain necessary.
+
+## Platform isolation after CI failures
+
+The Android proof manifest explicitly merges both Expo Camera's `barcode_ui` and ML Kit's `subject_segment` requests. Production manifests are unchanged. iOS CI uses `NUMIS_APPLE_VISION_ONLY=1` and `NUMIS_IOS_ONNX=0`: Apple Vision is evaluated independently, with ONNX truthfully reported unavailable and no model bundled. The optional iOS ONNX pod remains behind `NUMIS_IOS_ONNX=1` pending a secure reachable artifact source; never bypass certificate checks. Android and CPU ONNX remain enabled. No photographic acceptance is inferred from any successful build.

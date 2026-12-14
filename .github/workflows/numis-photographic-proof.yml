@@ -116,10 +116,13 @@ jobs:
           path: photographic-proof/build-evidence
           if-no-files-found: warn
   ios:
+    name: iOS Apple Vision-only simulator
     if: github.ref == 'refs/heads/feat/numispath-native-photographic-engine'
     runs-on: macos-latest
     timeout-minutes: 75
     env:
+      NUMIS_APPLE_VISION_ONLY: '1'
+      NUMIS_IOS_ONNX: '0'
       SWISH_COIN_POC: '1'
       EXPO_NO_GIT_STATUS: '1'
     steps:
