@@ -5,7 +5,11 @@ group = 'expo.modules.numisphotoproof'
 version = '0.1.0'
 android {
   namespace 'expo.modules.numisphotoproof'
-  defaultConfig { minSdkVersion 24 }
+  defaultConfig {
+    minSdkVersion 24
+    versionCode 1
+    versionName '0.1.0'
+  }
 }
 dependencies {
   implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
