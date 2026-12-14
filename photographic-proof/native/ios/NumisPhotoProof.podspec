@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.source = { :git => '' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.dependency 'onnxruntime-objc', '1.23.1'
+  s.dependency 'onnxruntime-objc', '1.23.0'
   s.frameworks = 'Vision', 'CoreImage', 'ImageIO', 'Accelerate'
   s.source_files = '**/*.{h,m,mm,swift}'
   s.resource_bundles = { 'NumisPhotoProofAssets' => ['Resources/*'] }

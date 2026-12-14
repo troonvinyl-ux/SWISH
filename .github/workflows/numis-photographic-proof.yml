@@ -15,7 +15,7 @@ permissions:
   contents: read
 concurrency:
   group: numis-photo-proof-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   contracts:
     if: github.ref == 'refs/heads/feat/numispath-native-photographic-engine'
@@ -26,6 +26,7 @@ jobs:
         with:
           node-version: 22
       - run: node --test photographic-proof/config.test.cjs
+      - run: node --experimental-strip-types --test photographic-proof/evidence-contract.test.mjs
       - run: python -m py_compile photographic-proof/run-onnx-reference.py
   photographic-reference:
     if: github.ref == 'refs/heads/feat/numispath-native-photographic-engine'
@@ -134,7 +135,7 @@ jobs:
       - run: node photographic-proof/prepare-native.mjs
       - run: npx expo export --platform ios --output-dir dist/numis-proof-bundle
       - run: npx expo prebuild --platform ios --clean --no-install
-      - run: pod install --project-directory=ios
+      - run: pod install --repo-update --project-directory=ios
       - name: Compile unsigned simulator app (not iPhone acceptance)
         shell: bash
         run: |
