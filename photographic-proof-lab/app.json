@@ -1,0 +1,1 @@
+{"expo":{"name":"NumisPath Photo Lab","slug":"numispath-photo-lab","version":"0.1.0","orientation":"portrait","newArchEnabled":false,"scheme":"numisphotolab","android":{"package":"com.swish.numisphotolab","versionCode":1},"ios":{"bundleIdentifier":"com.swish.numisphotolab","supportsTablet":true},"updates":{"enabled":false},"plugins":["./withNative.cjs"]}}

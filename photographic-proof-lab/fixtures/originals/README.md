@@ -1,0 +1,1 @@
+No original photographs were present in the authoritative export. Do not upload private originals to the public SWISH repository. Import them directly on a test device, or run the reference harness in a local/private checkout with `--input-dir` pointed at a private folder. Screenshot-derived diagnostics are not acceptance samples.

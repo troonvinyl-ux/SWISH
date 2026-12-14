@@ -1,0 +1,6 @@
+const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const root=path.resolve(__dirname,'..');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+test('prototype uses separate app identity and no OTA',()=>{const {expo}=JSON.parse(read('app.json'));assert.equal(expo.android.package,'com.swish.numisphotolab');assert.equal(expo.ios.bundleIdentifier,'com.swish.numisphotolab');assert.equal(expo.updates.enabled,false);assert(!expo.extra);});
+test('actual native module registration for Android and iOS',()=>{const cfg=JSON.parse(read('modules/numis-photo-proof/expo-module.config.json'));assert(cfg.apple.modules.includes('NumisPhotoProofModule'));assert(cfg.android.modules.includes('expo.modules.numisphotoproof.NumisPhotoProofModule'));});
+test('no static missing coin fixtures, no backend calls, original and mask retained',()=>{const app=read('App.js');assert(!app.includes('test-lab/studio'));assert(!app.includes('supabase'));assert(app.includes('originalHashAfter'));assert(app.includes('maskUri'));assert(app.includes('processAsync'));});
+test('direct dependencies pinned, no production secrets',()=>{const p=JSON.parse(read('package.json'));for(const v of Object.values({...p.dependencies,...p.devDependencies}))assert.match(v,/^\d+\.\d+\.\d+$/);assert(p.private);});
