@@ -1,0 +1,5 @@
+# Pixel Hoover Quad 2.0.2 source transfer
+
+This directory contains the 20 exact source files reached through the pinned NumisPath automatic scanner entry point and its static local imports, plus a source manifest. Each staged `.ts.txt` file has the same Git blob SHA-1 as the original `.ts` file at revision `aec502d36ba3acda07e5cc2975c4291d2ee86f20`. The `.txt` suffix intentionally keeps this inert source transfer out of SWISH's broad TypeScript include patterns. Do not rename into live app source or import into production without a separate, isolated integration and validation.
+
+For experimental integration, copy the staged files byte-for-byte into an isolated engine module, remove only the `.txt` suffix, resolve path aliases via an adapter, and verify parity with the pinned NumisPath scanner. The source is not a standalone app or deployed Edge Function. Runtime execution, adaptation, queue scheduling, benchmark tests and production promotion remain separate work. No original photos, credentials or production configuration are included.

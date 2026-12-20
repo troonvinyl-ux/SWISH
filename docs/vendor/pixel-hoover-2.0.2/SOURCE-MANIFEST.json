@@ -1,0 +1,128 @@
+{
+  "repository": "troonvinyl-ux/NumisPath",
+  "revision": "aec502d36ba3acda07e5cc2975c4291d2ee86f20",
+  "engine": "pixel-hoover-quad-2.0.2",
+  "entry": "src/lib/pixelhoover/studio.ts",
+  "files": [
+    {
+      "original_path": "src/lib/pixelhoover/studio.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/studio.ts.txt",
+      "bytes": 5491,
+      "git_blob_sha1": "3e11e1da6d239c725ca390dca98def1b76e5eba2"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/removeCoinBackground.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/removeCoinBackground.ts.txt",
+      "bytes": 25411,
+      "git_blob_sha1": "4d37fa81a902f4d4b2ef62a3dc5ebb8af860c239"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/detect.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/detect.ts.txt",
+      "bytes": 9151,
+      "git_blob_sha1": "70ac2cb8b7f890e248ea7013d1d016558b7e3bf8"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/render.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/render.ts.txt",
+      "bytes": 1622,
+      "git_blob_sha1": "e692d04db29aa7294ffa8bd9cab67c0c28648e0d"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/types.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/types.ts.txt",
+      "bytes": 3000,
+      "git_blob_sha1": "dee5aaf87e38c66ed73e3198248d2891d896b094"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/brightMetalFence.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/brightMetalFence.ts.txt",
+      "bytes": 4327,
+      "git_blob_sha1": "bed99ace845bb6baf90f9251bc0dafd8e1c1b49a"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/chromaticPaperFence.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/chromaticPaperFence.ts.txt",
+      "bytes": 6502,
+      "git_blob_sha1": "120e0f81127799b103ead36d162a3dabc0fb9681"
+    },
+    {
+      "original_path": "src/types/localCoinPhoto.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/types/localCoinPhoto.ts.txt",
+      "bytes": 677,
+      "git_blob_sha1": "c4a36c95ca91d3ece4b7f18d982cff9edf99f311"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/screenshot.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/screenshot.ts.txt",
+      "bytes": 1256,
+      "git_blob_sha1": "f7a091ca2dbd457ffc5a998ad3522e4a8d2ed99a"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/lab.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/lab.ts.txt",
+      "bytes": 7989,
+      "git_blob_sha1": "63e5060568f76d916bb55aea2d7edc959532816a"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/morphology.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/morphology.ts.txt",
+      "bytes": 8355,
+      "git_blob_sha1": "41b8bfbf68e1bae47a77e2abb60b11f337dc3c07"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/contours.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/contours.ts.txt",
+      "bytes": 4352,
+      "git_blob_sha1": "cd5568009a44b0a1157a4f4b02f951b03df46f2e"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/polygon.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/polygon.ts.txt",
+      "bytes": 3716,
+      "git_blob_sha1": "0db48b122229e8e236ba71e86f0db0ac03b7ddd4"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/attachmentRim.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/attachmentRim.ts.txt",
+      "bytes": 4894,
+      "git_blob_sha1": "f2d8aca7bc606be15f3d068f1d42e6e99efbdc1f"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/shadowRim.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/shadowRim.ts.txt",
+      "bytes": 4370,
+      "git_blob_sha1": "cb6efb2b4ea7d76e31c212c5436874eb680181cf"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/darkRim.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/darkRim.ts.txt",
+      "bytes": 5471,
+      "git_blob_sha1": "8132eac79fd34db399cd16bd4b68bf6bc58664c8"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/paperRim.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/paperRim.ts.txt",
+      "bytes": 8947,
+      "git_blob_sha1": "9b049318e6fdf71c6d152bc7b7834a6b9db808a3"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/frameShadow.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/frameShadow.ts.txt",
+      "bytes": 4531,
+      "git_blob_sha1": "97fe6b63445785e5f6ceee5425f1d6d51bf2d6d6"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/textureRim.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/textureRim.ts.txt",
+      "bytes": 8575,
+      "git_blob_sha1": "da8a4d7a9bce34e05029b7470acf51f52535b5f5"
+    },
+    {
+      "original_path": "src/lib/pixelhoover/ellipseFit.ts",
+      "staged_path": "docs/vendor/pixel-hoover-2.0.2/src/lib/pixelhoover/ellipseFit.ts.txt",
+      "bytes": 3527,
+      "git_blob_sha1": "f0418b35a32caed60701bdeed138e78ef58cd4d4"
+    }
+  ]
+}
