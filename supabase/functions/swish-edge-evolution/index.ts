@@ -21,6 +21,7 @@ Deno.serve(async req=>{
     body.batchId?db.from('swish_edge_jobs').select('*').eq('batch_id',id(body.batchId)):db.from('swish_edge_jobs').select('*').limit(0)
    ]);[versions,control,fixtures,images,batches,runs,reviews,events,jobs].forEach(r=>check(r,'Evolution snapshot read failed'));
    // Always include every selected-batch outcome, not merely the most recent 100 runs.
+   if(runs.data===null||jobs.data===null||images.data===null)throw new Error('Evolution snapshot missing rows');
    let outcomeRows=runs.data;
    if(body.batchId){const selected=check(await db.from('swish_edge_runs').select('*,photo:swish_edge_photos(*)').in('job_id',jobs.data.map((j:any)=>j.id).length?jobs.data.map((j:any)=>j.id):['00000000-0000-0000-0000-000000000000']),'Selected benchmark outcome read failed');outcomeRows=[...new Map([...selected,...runs.data].map((r:any)=>[r.id,r])).values()];}
    const signedRuns=await Promise.all(outcomeRows.map(async (r:any)=>{
@@ -37,7 +38,7 @@ Deno.serve(async req=>{
   if(body.route==='attach_fixture'){
    const photo=check(await db.from('swish_edge_photos').select('*').eq('id',id(body.photoId)).eq('user_id',ctx.user.id).single(),'Upload and register your own benchmark original first');
    if(typeof body.fixtureId!=='string'||! /^(coin-0[1-8]-(obverse|reverse)|supplement-[a-z0-9_-]{1,40})$/.test(body.fixtureId))throw new EdgeAccessError(400,'Use a benchmark face slot or supplement-name');
-   if(body.fixtureId.startsWith('supplement-')){const existing=await db.from('swish_edge_fixtures').select('id').eq('id',body.fixtureId).maybeSingle();check(existing,'Supplement read failed');if(!existing.data){const count=await db.from('swish_edge_fixtures').select('id',{count:'exact',head:true}).eq('required',false);check(count,'Fixture count unavailable');if(count.count>=20)throw new EdgeAccessError(429,'Supplemental benchmark limit is 20');check(await db.from('swish_edge_fixtures').insert({id:body.fixtureId,face:'supplement',required:false}),'Supplement registration failed');}}
+   if(body.fixtureId.startsWith('supplement-')){const existing=await db.from('swish_edge_fixtures').select('id').eq('id',body.fixtureId).maybeSingle();check(existing,'Supplement read failed');if(!existing.data){const count=await db.from('swish_edge_fixtures').select('id',{count:'exact',head:true}).eq('required',false);check(count,'Fixture count unavailable');if(count.count===null)throw new Error('Fixture count unavailable');if(count.count>=20)throw new EdgeAccessError(429,'Supplemental benchmark limit is 20');check(await db.from('swish_edge_fixtures').insert({id:body.fixtureId,face:'supplement',required:false}),'Supplement registration failed');}}
    check(await db.from('swish_edge_fixture_images').insert({fixture_id:body.fixtureId,photo_id:photo.id,actor_id:ctx.user.id}),'Fixture association failed');
    await audit(ctx,'attach_fixture',{fixtureId:body.fixtureId,photoId:photo.id},'Administrative benchmark original attachment');return edgeJson({success:true});
   }
