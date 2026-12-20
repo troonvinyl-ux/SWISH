@@ -2,7 +2,7 @@ import { withEdgeFunctionLogging } from '../_shared/edgeFunctionLogging.ts';
 // SWISH swish-verify Edge Function
 // Runs the mandatory listing verification gate using AI + rule-based checks.
 // Called before any listing is allowed to publish.
-//
+// v
 // Security: JWT + tenant membership required (HARDENED).
 // Missing/invalid auth = 401. Non-member = 403. No bypass path.
 
