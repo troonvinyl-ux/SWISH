@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+// Build-time only. No eval, remote source imports, secrets or runtime code generation.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+export const edgeCandidates = [
+ {id:'quad-2.0.2-production',patches:[]},
+ {id:'evolution-2.0.2-baseline',patches:[]},
+ {id:'evolution-2.0.2-smooth-3.2',patches:[{file:'src/lib/pixelhoover/removeCoinBackground.ts',before:'smoothnessPenalty=2.8',after:'smoothnessPenalty=3.2'}]},
+ {id:'evolution-2.0.2-taper-12',patches:[{file:'src/lib/pixelhoover/removeCoinBackground.ts',before:'applyShadowPlateauCorrection(bridgedRadii,plateauCandidates,10)',after:'applyShadowPlateauCorrection(bridgedRadii,plateauCandidates,12)'}]},
+];
+export function verifyVendor(root=process.cwd()) {
+ const manifest=JSON.parse(fs.readFileSync(path.join(root,'docs/vendor/pixel-hoover-2.0.2/SOURCE-MANIFEST.json'),'utf8'));
+ if(manifest.revision!=='aec502d36ba3acda07e5cc2975c4291d2ee86f20'||manifest.files.length!==20)throw new Error('Pinned source manifest differs.');
+ const files=new Map();
+ for(const row of manifest.files){
+  if(!row.original_path.startsWith('src/')||row.original_path.includes('..')||row.staged_path!==`docs/vendor/pixel-hoover-2.0.2/${row.original_path}.txt`)throw new Error('Unsafe vendor path');
+  const bytes=fs.readFileSync(path.join(root,row.staged_path));
+  const blob=crypto.createHash('sha1').update(Buffer.from(`blob ${bytes.length}\0`)).update(bytes).digest('hex');
+  if(bytes.length!==row.bytes||blob!==row.git_blob_sha1)throw new Error(`Vendor checksum mismatch: ${row.original_path}`);
+  files.set(row.original_path,bytes.toString('utf8'));
+ }
+ return {manifest,files};
+}
+export function prepareSwishEdge(root=process.cwd()) {
+ const {manifest,files}=verifyVendor(root);
+ const out=path.join(root,'.swish-build/edge');
+ if(fs.existsSync(out))throw new Error('Use a clean checkout: existing build is not overwritten.');
+ fs.mkdirSync(out,{recursive:true});fs.cpSync(path.join(root,'supabase/functions'),path.join(out,'supabase/functions'),{recursive:true});
+ const coreRoot=path.join(out,'supabase/functions/_shared/pixelHoover');
+ const hashes={};
+ for(const candidate of edgeCandidates){
+  const transformed=[];
+  for(const [name,original] of files){
+   let source=original;
+   for(const patch of candidate.patches.filter(p=>p.file===name)){
+    if(source.split(patch.before).length!==2)throw new Error('Candidate anchor mismatch');
+    source=source.replace(patch.before,patch.after);
+   }
+   const target=path.join(coreRoot,candidate.id,name);
+   source=source.replace(/(['"])@\/([^'"]+)\1/g,(_all,quote,alias)=>{
+    const dependency=`src/${alias}.ts`;if(!files.has(dependency))throw new Error(`Unstaged dependency: ${dependency}`);
+    let relative=path.relative(path.dirname(target),path.join(coreRoot,candidate.id,dependency)).split(path.sep).join('/');
+    if(!relative.startsWith('.'))relative='./'+relative;
+    return quote+relative+quote;
+   });
+   fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,source);transformed.push(name+'\0'+source);
+  }
+  // Version label is NOT inserted into the frozen segmentation code.
+  hashes[candidate.id]=crypto.createHash('sha256').update(transformed.join('\0')).digest('hex');
+ }
+ if(hashes[edgeCandidates[0].id]!==hashes[edgeCandidates[1].id])throw new Error('Baseline clone differs from production');
+ const registry=edgeCandidates.map((c,i)=>`import {prepareHooverRaster as engine${i}} from './pixelHoover/${c.id}/src/lib/pixelhoover/studio.ts';`).join('\n')+
+  `\nexport const sourceRevision=${JSON.stringify(manifest.revision)};\nexport const engineHashes=${JSON.stringify(hashes)};\nexport const engines={${edgeCandidates.map((c,i)=>`${JSON.stringify(c.id)}:engine${i}`).join(',')}};\n`;
+ fs.writeFileSync(path.join(out,'supabase/functions/_shared/pixelHooverRegistry.generated.ts'),registry);
+ const adapter=path.join(out,'supabase/functions/_shared/swishEdgeEngine.ts');
+ const text=fs.readFileSync(adapter,'utf8'),anchor='// GENERATED_REGISTRY_IMPORT';
+ if(text.split(anchor).length!==2)throw new Error('Registry build anchor mismatch');
+ fs.writeFileSync(adapter,text.replace(anchor,"import * as compiledRegistry from './pixelHooverRegistry.generated.ts';"));
+ fs.writeFileSync(path.join(out,'engine-build-evidence.json'),JSON.stringify({sourceRevision:manifest.revision,vendorFiles:20,hashes,baselineCloneIdentical:true,photographicAcceptance:'NOT EXECUTED'},null,2));
+ return out;
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(prepareSwishEdge());

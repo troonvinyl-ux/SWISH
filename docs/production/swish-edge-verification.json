@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-20",
+  "backend": "https://iwgaqieyoahmcjfziwga.backend.onspace.ai",
+  "implementedEntrypoints": ["swish-edge-remove-background", "swish-edge-evolution"],
+  "deployment": "NOT INDEPENDENTLY VERIFIED; materialized vendor graph requires external build/deployment",
+  "liveSqlObservations": {
+    "edgeTablesRls": true,
+    "serverOnlyControlAndJobRpcs": true,
+    "immutableStorageBoundaryPolicies": 4,
+    "privateOriginalAndExperimentBuckets": true,
+    "mandatoryBenchmarkFaces": 16,
+    "registeredVersions": 4,
+    "suppliedBenchmarkOriginals": 0,
+    "actualProcessingRuns": 0,
+    "productionEnabled": false,
+    "missingBenchmarkActivationDenied": true,
+    "narrowCollectorOriginalArchivePolicyApplied": true,
+    "authenticatedRoleWithoutOwnerClaims": {"visibleVersions": 1, "visibleRouteControl": 1, "visibleAdminFixtures": 0, "visibleOwnerAudit": 0}
+  },
+  "unexecutedChecks": [
+    "20-file checksum verification script",
+    "Deno compilation of materialized core and function graph",
+    "Real Flint transparent PNG/mask outputs and exact clone parity",
+    "Complete 16-face benchmark and supplemental image regressions",
+    "Live authenticated function execution",
+    "Installed CoinFlip, NumisFlip and NumisPath device acceptance",
+    "External SWISHWeb and NumisPath repository integration",
+    "GitHub workflow execution, deployment and main-branch synchronization"
+  ],
+  "continuation": {
+    "migrationApplied": "20261220120000_swish_edge_transaction_safety.sql",
+    "atomicBenchmarkCreation": "IMPLEMENTED; execution with real images pending",
+    "atomicOutcomeCommit": "IMPLEMENTED; execution with real images pending",
+    "executedDatabaseAssertions": "SUCCESS: server-only RPC grants, sixteen exact face names, four restrictive private-storage policies, production disabled, null-owner denial and missing-benchmark promotion denial",
+    "cancelledOrExpiredLeaseGuard": "IMPLEMENTED",
+    "compiledBuildPromotionGate": "IMPLEMENTED; photographic execution pending",
+    "opaqueWhiteCompositing": "IMPLEMENTED; Deno test execution pending",
+    "mixedEnginePairProtection": "IMPLEMENTED",
+    "nativeTimeoutCompatibility": "IMPLEMENTED",
+    "backendLogLookup": "Function could not be found by available log tool; not deployment confirmation",
+    "previewNetworkEvidence": "No requests returned",
+    "additionalTests": ["services/__tests__/swishEdgeTransactionSafety.test.ts", "supabase/tests/swish_edge_transaction_readonly.sql"],
+    "actualNewCutoutsProducedHere": 0,
+    "productionActivatedHere": false
+  },
+  "costEvidence": "No live image-processing run; no measured compute, memory, storage-write cost or total billing figure available",
+  "productionSafety": "Existing scanner processing route remains active until genuine benchmark approval and explicit activation"
+}

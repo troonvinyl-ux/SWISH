@@ -3,6 +3,11 @@ import { Stack, useRouter, usePathname } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AlertProvider, AuthProvider } from '@/template';
 import { AppProvider } from '@/contexts/AppContext';
+import { EbayAccountProvider } from '@/contexts/EbayAccountContext';
+import { EbayShopRoutingProvider } from '@/contexts/EbayShopRoutingContext';
+import { ShopAutomationProvider } from '@/contexts/ShopAutomationContext';
+import { MembershipAdminProvider } from '@/contexts/MembershipAdminContext';
+import { EdgeEvolutionProvider } from '@/contexts/EdgeEvolutionContext';
 import { TunesProvider } from '@/contexts/TunesContext';
 import { ManifestOpportunityProvider } from '@/contexts/ManifestOpportunityContext';
 import { WatchedLotsProvider } from '@/contexts/WatchedLotsContext';
@@ -17,6 +22,7 @@ import { AppUpdateNotice } from '@/components/feature/AppUpdateNotice';
 import { Colors } from '@/constants/theme';
 import { NicheRouteBoundary } from '@/components/layout/NicheRouteBoundary';
 import { AppStartupBoundary } from '@/components/layout/AppStartupBoundary';
+import { focusedScreenLayout } from '@/components/layout/FocusedRoute';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useCallback } from 'react';
 import { Platform, BackHandler } from 'react-native';
@@ -95,10 +101,12 @@ export default function RootLayout() {
 
   return (
     <AlertProvider>
-      <AppStartupBoundary>
       <SafeAreaProvider>
+      <AppStartupBoundary>
         <AuthProvider>
           <AppProvider>
+            <EbayAccountProvider><EbayShopRoutingProvider><ShopAutomationProvider>
+            <MembershipAdminProvider><EdgeEvolutionProvider>
             <TunesProvider>
             <ManifestOpportunityProvider>
             <WatchedLotsProvider>
@@ -110,7 +118,7 @@ export default function RootLayout() {
               <AppUpdateNotice />
               <View style={rootStyles.screen}>
               <NicheRouteBoundary>
-              <Stack screenOptions={{ headerShown: false }}>
+              <Stack screenLayout={focusedScreenLayout} screenOptions={{ headerShown: false, freezeOnBlur: false }}>
                 <Stack.Screen name="index" />
                 <Stack.Screen name="swish" />
                 <Stack.Screen name="(tabs)" />
@@ -137,7 +145,6 @@ export default function RootLayout() {
                 <Stack.Screen name="master-diagnostics" />
                 <Stack.Screen name="reiss-ebay-test" />
                 <Stack.Screen name="production-control" />
-                <Stack.Screen name="edge-function-logs" />
                 <Stack.Screen name="dispatch" />
                 <Stack.Screen name="tasks" />
                 <Stack.Screen name="stock-listing/[id]" />
@@ -150,12 +157,15 @@ export default function RootLayout() {
                 <Stack.Screen name="ebay-csv" />
                 <Stack.Screen name="ebay-log" />
                 <Stack.Screen name="ebay-account" />
+                <Stack.Screen name="ebay-shop-routing" options={{ headerShown: true, title: 'eBay Shop Routing', headerStyle: { backgroundColor: Colors.surface }, headerTintColor: Colors.textPrimary, headerShadowVisible: false }} />
                 <Stack.Screen name="ebay-offers" />
                 <Stack.Screen name="ebay-listing-editor" />
                 <Stack.Screen name="command-centre" />
                 <Stack.Screen name="islamic-batch" />
                 <Stack.Screen name="create-listing" />
                 <Stack.Screen name="capture" />
+                <Stack.Screen name="coin-quick-scan" />
+                <Stack.Screen name="coin-rapid-listing" />
                 <Stack.Screen name="listing-studio" />
                 <Stack.Screen name="antique-capture" />
                 <Stack.Screen name="specialist-workspace" />
@@ -194,10 +204,12 @@ export default function RootLayout() {
             </WatchedLotsProvider>
             </ManifestOpportunityProvider>
             </TunesProvider>
+            </EdgeEvolutionProvider></MembershipAdminProvider>
+            </ShopAutomationProvider></EbayShopRoutingProvider></EbayAccountProvider>
           </AppProvider>
         </AuthProvider>
-      </SafeAreaProvider>
       </AppStartupBoundary>
+      </SafeAreaProvider>
     </AlertProvider>
   );
 }

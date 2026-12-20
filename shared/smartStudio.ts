@@ -1,8 +1,15 @@
 // Dependency-free Smart Studio geometry and pixel protection contract.
 // Mirrored byte-for-byte into the deployable Edge directory; no React or secrets.
 export const SMART_STUDIO_VERSION = 'backgrounderase-3.0.0';
-export const COIN_PRESENTATION_VERSION = 'coin-white-centered-v2-fill-canvas';
-/** Only coins spend background-removal credits automatically; all other niches require a tap. */
+export const COIN_PRESENTATION_VERSION = 'numis-photo-v4-1200-90pct-lanczos';
+// Separate processing revision invalidates provider-era caches without invalidating saved photos.
+export const COIN_PROCESSING_VERSION = 'swish-coin-segmentation-v1';
+export const EDGE_PRESENTATION_VERSION = 'pixel-hoover-quad-2.0.2-white-1200';
+export const COIN_LEGACY_PRESENTATION_VERSION = 'numis-photo-v3-1600-94pct';
+export interface CoinPhotoSettings { exposure?:number; contrast?:number; sharpening?:number; warmth?:number; rotation?:number; knownCircular?:boolean; boundary?:StudioPoint[]; holes?:StudioPoint[][] }
+export interface CoinPhotoVariants { whitePng?:string; transparentPng?:string; jpeg?:string; combinedPng?:string; combinedJpeg?:string; pairKeys?:string[]; pairOriginals?:string[] }
+export function coinStudioImageIsCurrent(entry:StudioResult|null|undefined):boolean { return studioImageIsUsable(entry)&&entry?.quality.presentationVersion===COIN_PRESENTATION_VERSION; }
+/** Only coins run in-house photographic segmentation automatically; no paid provider is used. */
 export function shouldAutoRemoveBackground(nicheId?: string): boolean { return nicheId === 'coins'; }
 export const BACKGROUND_ERASE_CHECKS = ['validPng','dimensionsUnchanged','foregroundPresent','transparencyPresent'] as const;
 export type StudioPoint = [number, number];
@@ -21,10 +28,11 @@ export interface StudioTransform {
 export interface StudioResult {
  version: string; status: 'ready' | 'review' | 'fallback'; originalUri: string;
  enhancedUri?: string; maskUri?: string; sourceHash?: string; cacheKey?: string;
+ variants?:CoinPhotoVariants; settings?:CoinPhotoSettings; segmentationKey?:string; restored?:boolean; approved?:boolean;
  detection?: StudioDetection; transform?: StudioTransform; confidence: number;
  warnings: string[]; quality: { sourcePixelsOnly: boolean; completeness: string;
   boundary: string; detailCheck: string; background: string; sharpness?: number; exposureGain?: number;
-  method?: 'ai_cutout' | 'backgrounderase'; provider?: 'BackgroundErase'; presentationVersion?: string; fidelityPassed?: boolean; checks?: Record<string, boolean>; };
+  method?: 'ai_cutout' | 'backgrounderase' | 'conventional' | 'pixelhoover'; provider?: 'BackgroundErase'; presentationVersion?: string; processingVersion?: string; fidelityPassed?: boolean; checks?: Record<string, boolean>; };
 }
 export interface StudioRaster { width: number; height: number; data: Uint8Array }
 export function studioProfile(niche: string): string {
@@ -184,6 +192,8 @@ export function renderStudio(source:StudioRaster,d:StudioDetection,t:StudioTrans
 // Old generative/geometry artefacts stay stored, but cannot become new listing selections.
 export function studioImageIsUsable(entry: StudioResult | null | undefined): boolean {
  if (!entry || entry.version !== SMART_STUDIO_VERSION || !['ready','review'].includes(entry.status) || !entry.enhancedUri?.startsWith('https://')) return false;
+ if(entry.quality?.method==='pixelhoover')return entry.quality.presentationVersion===EDGE_PRESENTATION_VERSION&&entry.quality.sourcePixelsOnly===true&&['sourceUnchanged','foregroundPresent','transparencyPresent','closeCrop'].every(key=>entry.quality.checks?.[key]===true);
+ if(entry.quality?.method==='conventional')return [COIN_PRESENTATION_VERSION,COIN_LEGACY_PRESENTATION_VERSION].includes(entry.quality.presentationVersion??'')&&entry.quality.sourcePixelsOnly===true&&['validPng','dimensionsUnchanged','foregroundPresent','transparencyPresent','completeBoundary'].every(key=>entry.quality.checks?.[key]===true);
  return entry.quality?.method === 'backgrounderase' && entry.quality.provider === 'BackgroundErase' && BACKGROUND_ERASE_CHECKS.every(key => entry.quality.checks?.[key] === true);
 }
 export function studioForOriginal(original: string, attributes: Record<string,any>): StudioResult | undefined {
@@ -194,7 +204,7 @@ export function studioForOriginal(original: string, attributes: Record<string,an
 export function processedItemPhotos(media: readonly string[], attributes: Record<string,any>): string[] {
  const entries = attributes?._smart_studio_images;
  if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return [];
- const accepted = Object.values(entries).filter((entry:any) => entry?.status === 'ready' && studioImageIsUsable(entry) && (media.includes(entry.originalUri) || media.includes(entry.enhancedUri))) as StudioResult[];
+ const accepted = Object.values(entries).filter((entry:any) => entry?.status === 'ready' && !entry.restored && entry.approved!==false && studioImageIsUsable(entry) && (media.includes(entry.originalUri) || media.includes(entry.enhancedUri))) as StudioResult[];
  return [...new Set(media.flatMap(uri => accepted.filter(entry => entry.originalUri === uri || entry.enhancedUri === uri).map(entry => entry.enhancedUri!)))];
 }
 export interface CaptureFrame {
@@ -225,6 +235,9 @@ export function preferredStudioImage(media:readonly string[],attributes:Record<s
  return preferredListingPhotos(media,attributes)[0];
 }
 export function preferredListingPhotos(media: readonly string[], attributes: Record<string,any>): string[] {
+ const originals=originalListingPhotos(media,attributes);
+ const numis=Object.values(attributes?._smart_studio_images??{}).filter((entry:any)=>entry?.status==='ready'&&!entry.restored&&entry.approved!==false&&studioImageIsUsable(entry)&&['conventional','pixelhoover'].includes(entry.quality.method??'')&&originals.includes(entry.originalUri)) as StudioResult[];
+ if(numis.length)return originals.map(uri=>{const entry=numis.find(e=>e.originalUri===uri);return entry?.variants?.jpeg??entry?.enhancedUri??marketplacePhotoForOriginal(uri,attributes);});
  const frames = captureFrames(attributes);
  if (frames.length) return originalListingPhotos(media,attributes).map(uri => marketplacePhotoForOriginal(uri,attributes));
  if (attributes?._stamp_suggestions != null) return originalListingPhotos(media,attributes);
@@ -241,7 +254,12 @@ export function originalListingPhotos(media: readonly string[], attributes: Reco
  return [...new Set(media.filter(uri => typeof uri === 'string' && uri.startsWith('https://') && !derivatives.has(uri) && !/\/(?:studio|references)\//i.test(uri.split('?')[0])))];
 }
 export function availableListingPhotos(media: readonly string[], attributes: Record<string,any>): string[] {
- return [...new Set(originalListingPhotos(media,attributes).flatMap(uri => [uri,...captureFrames(attributes).filter(frame => frame.originalUri === uri).map(frame => frame.storageUri),...(studioForOriginal(uri,attributes)?.enhancedUri ? [studioForOriginal(uri,attributes)!.enhancedUri!] : [])]))];
+ const originals=originalListingPhotos(media,attributes);
+ return [...new Set(originals.flatMap(uri => {
+  const found=studioForOriginal(uri,attributes),entry=found?.approved===false||found?.restored?undefined:found,v=entry?.variants;
+  const pair=v?.pairOriginals?.length===2&&v.pairOriginals.every(original=>originals.includes(original));
+  return [uri,...captureFrames(attributes).filter(frame=>frame.originalUri===uri).map(frame=>frame.storageUri),...(entry?.enhancedUri?[entry.enhancedUri]:[]),...(['conventional','pixelhoover'].includes(entry?.quality.method??'')&&studioImageIsUsable(entry)?[v?.whitePng,v?.jpeg,...(pair?[v?.combinedPng,v?.combinedJpeg]:[])].filter((value):value is string=>typeof value==='string'&&value.startsWith('https://')):[])];
+ }))];
 }
 /** Never upgrade, replace, drop or re-order an explicit seller selection. */
 export function selectedListingPhotos(media: readonly string[], attributes: Record<string,any>, selection: unknown = attributes?.ebay_listing_media): string[] {
@@ -254,8 +272,8 @@ export function processedListingPhotoIssue(media: readonly string[], attributes:
  return selected.some(uri => typeof uri !== 'string' || !allowed.includes(uri)) ? 'Choose originals or verified background-removed photos attached to this item.' : null;
 }
 export interface CapturedPresentationPhoto { uri: string; originalStorageUri?: string; studio?: StudioResult }
-export function capturedPresentationUri(photo: CapturedPresentationPhoto): string {
- return photo.studio?.status === 'ready' && studioImageIsUsable(photo.studio) ? photo.studio.enhancedUri! : photo.originalStorageUri ?? photo.uri;
+export function capturedPresentationUri(photo: CapturedPresentationPhoto, _nicheId?:string): string {
+ return photo.studio?.status === 'ready' && !photo.studio.restored && studioImageIsUsable(photo.studio) ? photo.studio.enhancedUri! : photo.originalStorageUri ?? photo.uri;
 }
 export function visibleCapturedPhotos<T extends CapturedPresentationPhoto>(photos: readonly T[]): T[] {
  // One view per retained photo: a manual cutout must never hide the other originals.

@@ -1,0 +1,12 @@
+import {edgeHash} from './swishEdgeEngine.ts';
+export async function edgeDownload(admin:any,bucket:string,path:string):Promise<Uint8Array>{const r=await admin.storage.from(bucket).download(path);if(r.error||!r.data)throw new Error('Photograph or artefact missing');return new Uint8Array(await r.data.arrayBuffer());}
+export async function edgePut(admin:any,bucket:string,path:string,bytes:Uint8Array,contentType:string){const r=await admin.storage.from(bucket).upload(path,bytes,{contentType,upsert:false,cacheControl:'31536000'});if(r.error&&!/already exists|duplicate/i.test(r.error.message))throw new Error('Immutable storage upload failed');const saved=await edgeDownload(admin,bucket,path);if(await edgeHash(saved)!==await edgeHash(bytes))throw new Error('Immutable storage readback differs');}
+export async function registerEdgePhoto(ctx:any,tenantId:string,originalPath:string){
+ if(!originalPath.startsWith(`${ctx.user.id}/${tenantId}/`)||originalPath.includes('..')||!/^[-a-zA-Z0-9_/.]+$/.test(originalPath))throw new Error('Original path is not owned by this session');
+ const bytes=await edgeDownload(ctx.admin,'swish-edge-originals',originalPath);if(bytes.length>20*1024*1024)throw new Error('Original exceeds 20 MB');
+ const contentType=bytes[0]===255&&bytes[1]===216?'image/jpeg':bytes[0]===137&&bytes[1]===80?'image/png':null;if(!contentType)throw new Error('Original JPEG/PNG required');
+ const hash=await edgeHash(bytes);const record={user_id:ctx.user.id,tenant_id:tenantId,original_path:originalPath,source_sha256:hash,bytes:bytes.length,content_type:contentType};
+ const existing=await ctx.admin.from('swish_edge_photos').select('*').eq('user_id',ctx.user.id).eq('tenant_id',tenantId).eq('source_sha256',hash).maybeSingle();if(existing.error)throw new Error('Original metadata read failed');if(existing.data)return {photo:existing.data,bytes};
+ const saved=await ctx.admin.from('swish_edge_photos').insert(record).select('*').single();if(saved.error){if(saved.error.code==='23505'){const concurrent=await ctx.admin.from('swish_edge_photos').select('*').eq('user_id',ctx.user.id).eq('tenant_id',tenantId).eq('source_sha256',hash).single();if(!concurrent.error&&concurrent.data)return {photo:concurrent.data,bytes};}throw new Error('Original metadata save failed');}return {photo:saved.data,bytes};
+}
+export async function signedEdge(admin:any,bucket:string,path:string|null){if(!path)return null;const r=await admin.storage.from(bucket).createSignedUrl(path,900);if(r.error)throw new Error('Private image access unavailable');return r.data.signedUrl;}

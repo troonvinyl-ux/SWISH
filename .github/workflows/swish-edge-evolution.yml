@@ -1,0 +1,97 @@
+name: SWISH Edge verified core and photographic evidence
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/swish-edge-*/**'
+      - 'supabase/functions/_shared/swishEdge*.ts'
+      - 'supabase/migrations/*_swish_edge_*.sql'
+      - 'supabase/tests/swish_edge_*'
+      - 'scripts/*swish-edge*.mjs'
+      - '.github/workflows/swish-edge-evolution.yml'
+  workflow_dispatch:
+    inputs:
+      execute_flint:
+        description: Execute the frozen engine on actual Flint originals and retain real PNG evidence
+        type: boolean
+        default: false
+      batch_id:
+        description: Optional persisted admin benchmark batch to continue on the deployed OnSpace endpoint
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: swish-edge-evolution
+  cancel-in-progress: false
+jobs:
+  core-and-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Checksum verification and isolated baseline graph tests
+        run: node --test scripts/swish-edge-build.test.mjs
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - name: Verify shared client, permission and transaction contracts
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec jest --config jest.config.ci.js --runInBand services/__tests__/swishEdgeIntegration.test.ts services/__tests__/swishEdgeTransactionSafety.test.ts
+      - name: Materialize exact production and independent experimental cores
+        run: |
+          node scripts/prepare-swish-edge.mjs
+          mkdir -p .swish-build/edge/supabase/tests .swish-build/edge/test-lab/studio
+          cp supabase/tests/swish_edge_engine.test.ts .swish-build/edge/supabase/tests/
+          cp supabase/migrations/20261220100000_swish_edge_evolution.sql .swish-build/edge/
+          cp supabase/migrations/20261220110000_swish_edge_collector_archive.sql .swish-build/edge/
+          cp supabase/migrations/20261220120000_swish_edge_transaction_safety.sql .swish-build/edge/
+      - name: Compile materialized OnSpace Edge function graph
+        run: |
+          cd .swish-build/edge
+          deno check supabase/functions/swish-edge-remove-background/index.ts supabase/functions/swish-edge-evolution/index.ts
+      - name: Execute genuine photographic baseline and exact clone parity
+        if: ${{ inputs.execute_flint }}
+        run: |
+          if ! compgen -G 'test-lab/studio/flint-1813-*.jpeg' > /dev/null; then echo 'Photographic fixtures missing; test is not accepted.'; exit 1; fi
+          cp test-lab/studio/flint-1813-*.jpeg .swish-build/edge/test-lab/studio/
+          cd .swish-build/edge
+          deno test --allow-read --allow-write --allow-env supabase/tests/swish_edge_engine.test.ts
+      - name: Retain deployable core graph and actual evidence, even on failure
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: swish-edge-core-${{ github.sha }}
+          path: .swish-build/edge/
+          if-no-files-found: error
+      - name: Do not silently activate production
+        run: echo 'This job builds and executes only. Import the verified materialized function graph into the existing OnSpace project, then complete the full benchmark and explicit per-face approvals.'
+  continue-persisted-benchmark:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.batch_id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Process bounded persisted jobs with genuine trusted owner session
+        env:
+          SWISH_EDGE_OWNER_JWT: ${{ secrets.SWISH_EDGE_OWNER_JWT }}
+          SWISH_EDGE_ANON_KEY: ${{ secrets.SWISH_EDGE_ANON_KEY }}
+          SWISH_EDGE_BATCH_ID: ${{ inputs.batch_id }}
+        run: node scripts/run-swish-edge-batch.mjs
+      - name: Retain checkpoint evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: swish-edge-batch-${{ inputs.batch_id }}
+          path: edge-batch-evidence.json
+          if-no-files-found: warn
