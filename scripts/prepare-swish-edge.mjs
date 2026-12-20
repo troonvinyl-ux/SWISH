@@ -56,8 +56,18 @@ export function prepareSwishEdge(root=process.cwd()) {
  fs.writeFileSync(path.join(out,'supabase/functions/_shared/pixelHooverRegistry.generated.ts'),registry);
  const adapter=path.join(out,'supabase/functions/_shared/swishEdgeEngine.ts');
  const text=fs.readFileSync(adapter,'utf8'),anchor='// GENERATED_REGISTRY_IMPORT';
- if(text.split(anchor).length!==2)throw new Error('Registry build anchor mismatch');
- fs.writeFileSync(adapter,text.replace(anchor,"import * as compiledRegistry from './pixelHooverRegistry.generated.ts';"));
+ const staticImport="import * as compiledRegistry from './pixelHooverRegistry.generated.ts';";
+ if(text.split(anchor).length===2)fs.writeFileSync(adapter,text.replace(anchor,staticImport));
+ else if(text.split(staticImport).length!==2)throw new Error('Registry build anchor mismatch');
+ // The active deployable source graph must match the pinned reconstruction byte for byte.
+ const checkedRoot=path.join(root,'supabase/functions/_shared/pixelHoover');
+ if(fs.existsSync(checkedRoot)){
+  for(const candidate of edgeCandidates)for(const name of files.keys()){
+   const rel=path.join(candidate.id,name);
+   if(!fs.readFileSync(path.join(checkedRoot,rel)).equals(fs.readFileSync(path.join(coreRoot,rel))))throw new Error('Committed engine differs from verified source: '+rel);
+  }
+  if(!fs.readFileSync(path.join(root,'supabase/functions/_shared/pixelHooverRegistry.generated.ts')).equals(Buffer.from(registry)))throw new Error('Committed registry differs from verified build');
+ }
  fs.writeFileSync(path.join(out,'engine-build-evidence.json'),JSON.stringify({sourceRevision:manifest.revision,vendorFiles:20,hashes,baselineCloneIdentical:true,photographicAcceptance:'NOT EXECUTED'},null,2));
  return out;
 }

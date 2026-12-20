@@ -1,5 +1,5 @@
 // Build adapter only: the pinned segmentation core is copied and checksum-verified by CI.
-// GENERATED_REGISTRY_IMPORT
+import * as compiledRegistry from './pixelHooverRegistry.generated.ts';
 import {decode as jpegDecode,encode as jpegEncode} from 'npm:jpeg-js@0.4.4';
 import {decode as pngDecode,encode as pngEncode} from 'npm:fast-png@6.2.0';
 export const EDGE_SOURCE_REVISION='aec502d36ba3acda07e5cc2975c4291d2ee86f20';
