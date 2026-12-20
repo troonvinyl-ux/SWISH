@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { getSupabaseClient } from '@/template';
-import { SMART_STUDIO_VERSION, COIN_PRESENTATION_VERSION, COIN_PROCESSING_VERSION, shouldAutoRemoveBackground, studioImageIsUsable, type StudioResult, type CoinPhotoSettings, type CoinPhotoVariants } from '@/shared/smartStudio';
+import { SMART_STUDIO_VERSION, COIN_PRESENTATION_VERSION, COIN_PROCESSING_VERSION, shouldAutoRemoveBackground, studioImageIsUsable, studioFallbackWarnings, type StudioResult, type CoinPhotoSettings, type CoinPhotoVariants } from '@/shared/smartStudio';
 import type { CapturedImage } from './aiIdentificationService';
 import { readOriginalBytes } from './originalImageService';
 import { readProductionEdgeControl, archiveEdgeOriginal } from './swishEdgeService';
@@ -16,7 +16,7 @@ const fingerprints=new Map<string,Promise<string>>();
 function originalFingerprint(uri:string){let work=fingerprints.get(uri);if(!work){work=readOriginalBytes(uri).then(original=>original.hash);fingerprints.set(uri,work);void work.catch(()=>fingerprints.delete(uri));if(fingerprints.size>24)fingerprints.delete(fingerprints.keys().next().value!);}return work;}
 function normalizedSettings(raw:CoinPhotoSettings={}):CoinPhotoSettings {return {exposure:raw.exposure??0,contrast:raw.contrast??1.06,sharpening:raw.sharpening??.12,warmth:raw.warmth??0,rotation:raw.rotation??0,knownCircular:raw.knownCircular===true,...(raw.boundary?{boundary:raw.boundary}:{}),holes:raw.holes??[]};}
 const warning='Photographic processing only. Original evidence retained; review fine edges, defects and lettering before listing.';
-function fallback(uri:string,message:string):StudioResult{return {version:SMART_STUDIO_VERSION,status:'fallback',originalUri:uri,confidence:0,warnings:[message],quality:{sourcePixelsOnly:true,completeness:'not_assessed',boundary:'not_assessed',detailCheck:'Original unchanged',background:'original'}};}
+function fallback(uri:string,message:string):StudioResult{return {version:SMART_STUDIO_VERSION,status:'fallback',originalUri:uri,confidence:0,warnings:studioFallbackWarnings([message]),diagnostics:[message],quality:{sourcePixelsOnly:true,completeness:'not_assessed',boundary:'not_assessed',detailCheck:'Original unchanged',background:'original'}};}
 function checkSignal(signal:AbortSignal){if(signal.aborted)throw new Error('Studio processing cancelled or timed out; original retained.');}
 async function errorDetail(error:Error):Promise<string>{if(error instanceof FunctionsHttpError){try{const body=JSON.parse(await error.context.text());return `[Code: ${error.context.status}] ${typeof body.error==='string'?body.error:error.message}`;}catch{return `[Code: ${error.context?.status??500}] Studio unavailable.`;}}return error.message||'Studio unavailable.';}
 async function copy(uri:string,maxEdge:number,signal:AbortSignal,width?:number,height?:number):Promise<string>{
@@ -60,7 +60,8 @@ async function process(request:StudioRequest,signal:AbortSignal):Promise<StudioR
   if(rollbackWarning&&data)data={...data,warnings:[...(Array.isArray(data.warnings)?data.warnings:[]),`Pixel Hoover rollback: ${rollbackWarning}`]};
   if(data?.version!==SMART_STUDIO_VERSION||!['ready','review','fallback'].includes(data?.status))throw new Error('Studio returned no usable reference/provenance.');
   if(data.status!=='fallback'&&!studioImageIsUsable(data))throw new Error('No validated photographic cutout; original retained.');
-  const result:StudioResult={...data,originalUri:uri,warnings:[...(Array.isArray(data.warnings)?data.warnings:[]),warning]};
+  const diagnostics:string[]=[...(Array.isArray(data.warnings)?data.warnings.filter((message:unknown):message is string=>typeof message==='string'):[])];
+  const result:StudioResult={...data,originalUri:uri,warnings:data.status==='fallback'?studioFallbackWarnings(diagnostics.length?diagnostics:['Background removal unavailable. Your original photo is safe.']):[...new Set([...diagnostics,warning])],...(data.status==='fallback'?{diagnostics}:{} )};
   if(result.enhancedUri&&!rollbackWarning)await AsyncStorage.setItem(key,JSON.stringify({...result,cachedAt:Date.now()})).catch(()=>{});return result;
  })();flights.set(key,work);try{return await work;}finally{flights.delete(key);}
 }

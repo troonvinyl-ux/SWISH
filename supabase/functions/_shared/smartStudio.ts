@@ -8,7 +8,12 @@ export const EDGE_PRESENTATION_VERSION = 'pixel-hoover-quad-2.0.2-white-1200';
 export const COIN_LEGACY_PRESENTATION_VERSION = 'numis-photo-v3-1600-94pct';
 export interface CoinPhotoSettings { exposure?:number; contrast?:number; sharpening?:number; warmth?:number; rotation?:number; knownCircular?:boolean; boundary?:StudioPoint[]; holes?:StudioPoint[][] }
 export interface CoinPhotoVariants { whitePng?:string; transparentPng?:string; jpeg?:string; combinedPng?:string; combinedJpeg?:string; pairKeys?:string[]; pairOriginals?:string[] }
-export function coinStudioImageIsCurrent(entry:StudioResult|null|undefined):boolean { return studioImageIsUsable(entry)&&entry?.quality.presentationVersion===COIN_PRESENTATION_VERSION; }
+export function coinStudioImageIsCurrent(entry:StudioResult|null|undefined):boolean { return studioImageIsUsable(entry)&&(entry?.quality.presentationVersion===COIN_PRESENTATION_VERSION||(entry?.quality.method==='pixelhoover'&&entry.quality.presentationVersion===EDGE_PRESENTATION_VERSION)); }
+// Keep diagnostic evidence distinct from the user-facing message.
+export function studioFallbackWarnings(warnings:readonly string[]):string[] {
+ if(warnings.some(message=>/background varies too much for reliable automatic detection/i.test(message)))return ['Background removal needs adjustment. Your original photo is safe.'];
+ return [...new Set(warnings)];
+}
 /** Only coins run in-house photographic segmentation automatically; no paid provider is used. */
 export function shouldAutoRemoveBackground(nicheId?: string): boolean { return nicheId === 'coins'; }
 export const BACKGROUND_ERASE_CHECKS = ['validPng','dimensionsUnchanged','foregroundPresent','transparencyPresent'] as const;
@@ -30,7 +35,7 @@ export interface StudioResult {
  enhancedUri?: string; maskUri?: string; sourceHash?: string; cacheKey?: string;
  variants?:CoinPhotoVariants; settings?:CoinPhotoSettings; segmentationKey?:string; restored?:boolean; approved?:boolean;
  detection?: StudioDetection; transform?: StudioTransform; confidence: number;
- warnings: string[]; quality: { sourcePixelsOnly: boolean; completeness: string;
+ warnings: string[]; diagnostics?: string[]; quality: { sourcePixelsOnly: boolean; completeness: string;
   boundary: string; detailCheck: string; background: string; sharpness?: number; exposureGain?: number;
   method?: 'ai_cutout' | 'backgrounderase' | 'conventional' | 'pixelhoover'; provider?: 'BackgroundErase'; presentationVersion?: string; processingVersion?: string; fidelityPassed?: boolean; checks?: Record<string, boolean>; };
 }
