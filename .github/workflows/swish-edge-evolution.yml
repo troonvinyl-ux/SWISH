@@ -10,6 +10,7 @@ on:
       - 'components/feature/EdgeParameterPanel.tsx'
       - 'hooks/useEdgeParameters.ts'
       - 'services/swishEdgeParameterService.ts'
+      - 'services/__tests__/swishEdge*.test.ts'
       - 'scripts/instrument-swish-edge.mjs'
       - 'supabase/migrations/*_swish_edge_*.sql'
       - 'supabase/tests/swish_edge_*'
