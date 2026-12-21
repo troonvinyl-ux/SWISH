@@ -23,7 +23,7 @@ import {canUseArchivedOriginal,chooseProductionInput} from '../functions/_shared
 import {severelyPinchedAlpha} from '../functions/_shared/swishEdgeMaskSafety.ts';
 Deno.test('archive is authoritative for supported originals, not the client re-encode',()=>{
  const original=encode({...syntheticRaster(),channels:4,depth:8}),copy=new Uint8Array([1,2,3]);assert(canUseArchivedOriginal(original));assertEquals(chooseProductionInput(original,copy).bytes,original);assertEquals(chooseProductionInput(original,copy).mode,'archived-original');
- const large=original.slice();new DataView(large.buffer,large.byteOffset).setUint32(16,8000);assert(!canUseArchivedOriginal(large));assertEquals(chooseProductionInput(large,copy).mode,'bounded-copy');assertThrows(()=>chooseProductionInput(large));
+ const large=original.slice();const header=new DataView(large.buffer,large.byteOffset);header.setUint32(16,Math.floor(3_000_000/header.getUint32(20))+1);assert(!canUseArchivedOriginal(large));assertEquals(chooseProductionInput(large,copy).mode,'bounded-copy');assertThrows(()=>chooseProductionInput(large));
 });
 Deno.test('severely pinched bow-tie cutout is flagged but a broad irregular coin is not',()=>{
  const w=128,h=128,data=new Uint8ClampedArray(w*h*4),coin=syntheticRaster();assert(!severelyPinchedAlpha(Uint8ClampedArray.from(coin.data.map((v,i)=>i%4===3?(Math.hypot((i>>2)%coin.width-96,Math.floor((i>>2)/coin.width)-96)<54?255:0):v)),coin.width,coin.height));
