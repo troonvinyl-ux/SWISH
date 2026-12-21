@@ -1,17 +1,35 @@
 // Admin-only bounded experiment execution. No generated TS, eval or arbitrary module URLs.
 import {corsHeaders} from '../_shared/cors.ts';
+declare const EdgeRuntime: {waitUntil(work:Promise<unknown>):void} | undefined;
 import {authorizeEdge,edgeJson,edgeError,EdgeAccessError,readEdgeBody} from '../_shared/swishEdgeAuthorization.ts';
-import {processEdgeRaster,assertEdgeVersion,EDGE_VERSIONS,compiledEdgeAvailable,edgeHash,decodeEdgeRaster,normalizedAlphaOverlap,EDGE_SOURCE_REVISION,edgeBuildHashes} from '../_shared/swishEdgeEngine.ts';
-import {registerEdgePhoto,edgePut,edgeDownload,signedEdge} from '../_shared/swishEdgeStorage.ts';
+// Reviewed local modules load inside the request boundary. A codec/core import failure
+// is a reported request error, not a boot failure that hides all admin diagnostics.
+const HANDLER_REVISION='edge-learning-v2-delivery-20261221';
 const uuid=/^[a-f0-9-]{36}$/i;
 function id(v:unknown){if(typeof v!=='string'||!uuid.test(v))throw new EdgeAccessError(400,'Valid internal reference required');return v;}
 function check(r:any,message:string){if(r.error)throw new Error(message);return r.data;}
 async function audit(ctx:any,action:string,after:unknown,reason:string){check(await ctx.admin.from('swish_edge_events').insert({actor_id:ctx.user.id,action,after_state:after,reason}),'Audit persistence failed');}
 Deno.serve(async req=>{
  if(req.method==='OPTIONS')return new Response(null,{headers:corsHeaders});
+ // Liveness only: no tenant, image, account or production configuration is public.
+ if(req.method==='GET')return edgeJson({service:'swish-edge-evolution',handlerRevision:HANDLER_REVISION,liveness:true,engineVerified:false});
  if(req.method!=='POST')return edgeJson({error:'POST required'},405);
  try{
-  const ctx=await authorizeEdge(req,true),body=await readEdgeBody(req,32_000),db=ctx.admin;
+  const ctx=await authorizeEdge(req,true),body=await readEdgeBody(req,96_000),db=ctx.admin;
+  const learningRoutes=['continuous_learning','learning_worker','parameters','save_parameters','save_profile','preview_parameters','original_info','consent_sample','verify_mask','start_learning','cancel_learning','learning_step','suggestion_action'];
+  if(learningRoutes.includes(body.route)){
+   let module:typeof import('../_shared/swishEdgeLearningRoutes.ts');
+   try{module=await import('../_shared/swishEdgeLearningRoutes.ts');}catch{throw new EdgeAccessError(503,'Experimental module could not load. Check the verified Edge deployment graph; production is unchanged.');}
+   const {handleEdgeLearning,continueEdgeLearning}=module;
+   const learning=await handleEdgeLearning(ctx,body);
+   if(['start_learning','verify_mask','continuous_learning'].includes(body.route)&&typeof EdgeRuntime!=='undefined')EdgeRuntime.waitUntil(continueEdgeLearning(ctx));
+   return edgeJson(learning);
+  }
+  let core:typeof import('../_shared/swishEdgeEngine.ts');
+  try{core=await import('../_shared/swishEdgeEngine.ts');}catch{throw new EdgeAccessError(503,'Verified Pixel Hoover module could not load. Production control has not changed.');}
+  const {processEdgeRaster,assertEdgeVersion,EDGE_VERSIONS,compiledEdgeAvailable,edgeHash,decodeEdgeRaster,normalizedAlphaOverlap,EDGE_SOURCE_REVISION,edgeBuildHashes}=core;
+  const {registerEdgePhoto,edgePut,edgeDownload,signedEdge}=await import('../_shared/swishEdgeStorage.ts');
+  if(body.route==='health')return edgeJson({handlerRevision:HANDLER_REVISION,built:compiledEdgeAvailable(),sourceRevision:EDGE_SOURCE_REVISION,buildHashes:edgeBuildHashes(),productionMutation:false});
   if(body.route==='overview'){
    const [versions,control,fixtures,images,batches,runs,reviews,events,jobs]=await Promise.all([
     db.from('swish_edge_versions').select('*').order('created_at',{ascending:false}),db.from('swish_edge_control').select('*').eq('id',true).single(),
@@ -29,7 +47,7 @@ Deno.serve(async req=>{
     return {...r,originalUrl:await signedEdge(db,'swish-edge-originals',r.photo?.original_path??null),cutoutUrl:await signedEdge(db,bucket,path(r.cutout_path)),whiteUrl:await signedEdge(db,bucket,path(r.white_path)),maskUrl:await signedEdge(db,bucket,path(r.mask_path))};
    }));
    const signedImages=await Promise.all(images.data.map(async (r:any)=>({...r,originalUrl:await signedEdge(db,'swish-edge-originals',r.photo?.original_path??null)})));
-   return edgeJson({versions:versions.data,control:control.data,fixtures:fixtures.data,fixtureImages:signedImages,batches:batches.data,runs:signedRuns,reviews:reviews.data,events:events.data,jobs:jobs.data,built:compiledEdgeAvailable(),sourceRevision:EDGE_SOURCE_REVISION,compiledVersions:EDGE_VERSIONS,buildHashes:edgeBuildHashes()});
+   return edgeJson({versions:versions.data,control:control.data,fixtures:fixtures.data,fixtureImages:signedImages,batches:batches.data,runs:signedRuns,reviews:reviews.data,events:events.data,jobs:jobs.data,built:compiledEdgeAvailable(),handlerRevision:HANDLER_REVISION,sourceRevision:EDGE_SOURCE_REVISION,compiledVersions:EDGE_VERSIONS,buildHashes:edgeBuildHashes()});
   }
   if(body.route==='register_photo'){
    const tenantId=id(body.tenantId),member=await ctx.userClient.from('tenant_memberships').select('id').eq('tenant_id',tenantId).eq('user_id',ctx.user.id).maybeSingle();if(member.error||!member.data)throw new EdgeAccessError(403,'Own business account required');
@@ -103,3 +121,4 @@ Deno.serve(async req=>{
   throw new EdgeAccessError(400,'Unknown Evolution operation');
  }catch(error){console.error('[swish-edge-evolution] operation failed; production code unchanged');return edgeError(error);}
 });
+

@@ -1,25 +1,26 @@
+import {edgeParameter as ep} from '../../../../../swishEdgeParameterScope.ts';
 export interface RawImageBuffer {width:number;height:number;data:Uint8ClampedArray}
 export interface Point {x:number;y:number}
 export interface CoinRemovalResult {image:RawImageBuffer;boundaryPolygon:Point[];centroid:Point;originalBounds:{left:number;top:number;right:number;bottom:number}}
-export function detectCoinFence(original:RawImageBuffer):{originalPolygon:Point[];originalCentroid:Point;candidateCount:number}{
+export function detectCoinFence(original:RawImageBuffer):{originalPolygon:Point[];originalCentroid:Point;candidateCount:number;analysis:{width:number;height:number;lab:Float32Array}}{
 const {width:origW,height:origH,data:origData}=original;
-const maxDim=380,scale=Math.min(1,maxDim/Math.max(origW,origH)),w=Math.max(32,Math.round(origW*scale)),h=Math.max(32,Math.round(origH*scale));
+const maxDim=ep('analysisSize',380),scale=Math.min(1,maxDim/Math.max(origW,origH)),w=Math.max(32,Math.round(origW*scale)),h=Math.max(32,Math.round(origH*scale));
 const smallData=downscaleBilinear(origData,origW,origH,w,h);
 const rawLab=rgbaToLab(smallData,w,h),lab=blurLab3x3(rawLab,w,h);
 const {center:estCenter,radius:estRadius}=locateCoinByGradientVoting(lab,w,h);
 const bgLab=sampleLocalRingLab(lab,w,h,estCenter,estRadius);
-const signal=new Float32Array(w*h),bgDistances=new Float32Array(w*h),maxRoiR=estRadius*1.32;
+const signal=new Float32Array(w*h),bgDistances=new Float32Array(w*h),maxRoiR=estRadius*ep('roiRadius',1.32);
 for(let y=0;y<h;y++)for(let x=0;x<w;x++){
 const idx=y*w+x;if(Math.hypot(x-estCenter.x,y-estCenter.y)>maxRoiR)continue;
 const l=lab[idx*3],a=lab[idx*3+1],b=lab[idx*3+2];
-const dist=Math.hypot((l-bgLab[0])*.9,(a-bgLab[1])*1.65,(b-bgLab[2])*1.65);bgDistances[idx]=dist;
+const dist=Math.hypot((l-bgLab[0])*ep('luminanceWeight',.9),(a-bgLab[1])*ep('chromaWeight',1.65),(b-bgLab[2])*ep('chromaWeight',1.65));bgDistances[idx]=dist;
 let sobel=0;if(x>0&&x<w-1&&y>0&&y<h-1){const lum=(xx:number,yy:number)=>lab[(yy*w+xx)*3];
 const gx=-lum(x-1,y-1)+lum(x+1,y-1)-2*lum(x-1,y)+2*lum(x+1,y)-lum(x-1,y+1)+lum(x+1,y+1);
-const gy=-lum(x-1,y-1)-2*lum(x,y-1)-lum(x+1,y-1)+lum(x-1,y+1)+2*lum(x,y+1)+lum(x+1,y+1);sobel=Math.hypot(gx,gy)*.28;}
+const gy=-lum(x-1,y-1)-2*lum(x,y-1)-lum(x+1,y-1)+lum(x-1,y+1)+2*lum(x,y+1)+lum(x+1,y+1);sobel=Math.hypot(gx,gy)*ep('gradientWeight',.28);}
 signal[idx]=Math.max(dist,sobel);}
-const thresh=computeOtsuThreshold(new Float32Array(Array.from(signal).filter(v=>v>0))),rawMask=new Uint8Array(w*h);
+const thresh=computeOtsuThreshold(new Float32Array(Array.from(signal).filter(v=>v>0)))*ep('thresholdScale',1),rawMask=new Uint8Array(w*h);
 for(let i=0;i<w*h;i++)rawMask[i]=signal[i]>=thresh?1:0;
-const openedMask=morphOpen(rawMask,w,h,3),coinMask=extractCentralComponent(openedMask,w,h,estCenter),sealedMask=morphClose(fillInteriorHoles(coinMask,w,h),w,h,2);
+const openedMask=morphOpen(rawMask,w,h,ep('openRadius',3)),coinMask=extractCentralComponent(openedMask,w,h,estCenter),sealedMask=morphClose(fillInteriorHoles(coinMask,w,h),w,h,ep('closeRadius',2));
 const centroid={...estCenter},maxSearchR=Math.hypot(w,h)*.5;
 function trace(){
  const baseRadii=new Float32Array(360);
@@ -42,13 +43,13 @@ function sampleChannel(x:number,y:number,c:number){
  return (lab[i]*(1-fx)+lab[i+3]*fx)*(1-fy)+(lab[i+w*3]*(1-fx)+lab[i+w*3+3]*fx)*fy;
 }
 const plateauCandidates=detectShadowPlateauRimCandidates(lab,w,h,centroid,bridgedRadii);
-const refinedGuideRadii=applyShadowPlateauCorrection(bridgedRadii,plateauCandidates,10);
+const refinedGuideRadii=ep('shadowEnabled',1)?applyShadowPlateauCorrection(bridgedRadii,plateauCandidates,ep('shadowTaper',10)):bridgedRadii;
 const snappedRadii=trackClosedRimDP(lab,w,h,centroid,refinedGuideRadii);
 const smoothRadii=new Float32Array(360);
-for(let i=0;i<360;i++){let sum=0,wSum=0;for(let k=-3;k<=3;k++){const idx=(i+k+360)%360,weight=Math.exp(-(k*k)/5);sum+=snappedRadii[idx]*weight;wSum+=weight;}smoothRadii[i]=sum/wSum;}
+for(let i=0;i<360;i++){let sum=0,wSum=0;for(let k=-ep('smoothWindow',3);k<=ep('smoothWindow',3);k++){const idx=(i+k+360)%360,weight=Math.exp(-(k*k)/ep('smoothVariance',5));sum+=snappedRadii[idx]*weight;wSum+=weight;}smoothRadii[i]=sum/wSum;}
 const scaleX=origW/w,scaleY=origH/h,fullPolygon:Point[]=[];let minX=origW,minY=origH,maxX=0,maxY=0;
 for(let deg=0;deg<360;deg++){const rad=deg*Math.PI/180,fx=Math.max(0,Math.min(origW-1,(centroid.x+Math.cos(rad)*smoothRadii[deg])*scaleX)),fy=Math.max(0,Math.min(origH-1,(centroid.y+Math.sin(rad)*smoothRadii[deg])*scaleY));fullPolygon.push({x:fx,y:fy});if(fx<minX)minX=fx;if(fy<minY)minY=fy;if(fx>maxX)maxX=fx;if(fy>maxY)maxY=fy;}
-return {candidateCount:plateauCandidates.length,originalPolygon:fullPolygon,originalCentroid:{x:centroid.x*scaleX,y:centroid.y*scaleY}};
+return {candidateCount:plateauCandidates.length,originalPolygon:fullPolygon,originalCentroid:{x:centroid.x*scaleX,y:centroid.y*scaleY},analysis:{width:w,height:h,lab}};
 }
 function closePolarRadii(radii: Float32Array, windowDeg = 22): Float32Array {
   const n = radii.length;
@@ -73,7 +74,7 @@ function closePolarRadii(radii: Float32Array, windowDeg = 22): Float32Array {
   return closed;
 }
 function closePolarRadiiSmart(radii: Float32Array, lab: Float32Array, centroid: Point, w:number,h:number,bgLab:[number,number,number]):Float32Array {
-const tightClosed=closePolarRadii(radii,11), wideClosed=closePolarRadii(radii,45);
+const tightClosed=closePolarRadii(radii,ep('tightArc',11)), wideClosed=closePolarRadii(radii,ep('wideArc',45));
 const out=new Float32Array(360);
 for(let deg=0;deg<360;deg++){
 if(wideClosed[deg]<=tightClosed[deg]+0.5){out[deg]=tightClosed[deg];continue;}
@@ -86,7 +87,7 @@ for(let dr=-2;dr<=2;dr++){
 const rr=wideClosed[deg]+dr,rx=Math.max(1,Math.min(w-2,Math.round(centroid.x+cos*rr))),ry=Math.max(1,Math.min(h-2,Math.round(centroid.y+sin*rr)));
 const gx=lab[(ry*w+rx+1)*3]-lab[(ry*w+rx-1)*3],gy=lab[((ry+1)*w+rx)*3]-lab[((ry-1)*w+rx)*3];
 rimEdgeScore=Math.max(rimEdgeScore,Math.hypot(gx,gy));}
-out[deg]=tex>=2.6||lDiff>=7||rimEdgeScore>=8?wideClosed[deg]:tightClosed[deg];}
+out[deg]=tex>=ep('textureThreshold',2.6)||lDiff>=7||rimEdgeScore>=ep('rimEdgeThreshold',8)?wideClosed[deg]:tightClosed[deg];}
 
 const rawConfirmed=new Uint8Array(360); const candidateRadii=new Float32Array(360);
 for(let deg=0;deg<360;deg++){const oppDeg=(deg+180)%360,oppWin:number[]=[];
@@ -139,8 +140,8 @@ return lab;}
 function blurLab3x3(lab:Float32Array,w:number,h:number):Float32Array{
 const out=new Float32Array(lab.length);
 for(let y=0;y<h;y++)for(let x=0;x<w;x++){let sL=0,sA=0,sB=0,count=0;
-for(let dy=-1;dy<=1;dy++){const ny=y+dy;if(ny<0||ny>=h)continue;for(let dx=-1;dx<=1;dx++){const nx=x+dx;if(nx<0||nx>=w)continue;const idx=(ny*w+nx)*3;sL+=lab[idx];sA+=lab[idx+1];sB+=lab[idx+2];count++;}}
-const o=(y*w+x)*3;out[o]=sL/count;out[o+1]=sA/count;out[o+2]=sB/count;}
+for(let dy=-ep('blurRadius',1);dy<=ep('blurRadius',1);dy++){const ny=y+dy;if(ny<0||ny>=h)continue;for(let dx=-ep('blurRadius',1);dx<=ep('blurRadius',1);dx++){const nx=x+dx;if(nx<0||nx>=w)continue;const idx=(ny*w+nx)*3;sL+=lab[idx];sA+=lab[idx+1];sB+=lab[idx+2];count++;}}
+const o=(y*w+x)*3;const strength=ep('blurStrength',1);out[o]=strength===1?sL/count:lab[o]*(1-strength)+sL/count*strength;out[o+1]=strength===1?sA/count:lab[o+1]*(1-strength)+sA/count*strength;out[o+2]=strength===1?sB/count:lab[o+2]*(1-strength)+sB/count*strength;}
 return out;}
 function sampleBorderLab(lab:Float32Array,w:number,h:number):[number,number,number]{
 const ls:number[]=[],as:number[]=[],bs:number[]=[],margin=Math.max(4,Math.round(Math.min(w,h)*.04));
@@ -213,7 +214,7 @@ for(let y=Math.max(0,Math.floor(center.y-rOuter));y<=Math.min(h-1,Math.ceil(cent
 if(ls.length<20)return sampleBorderLab(lab,w,h);const median=(a:number[])=>a.slice().sort((a,b)=>a-b)[Math.floor(a.length/2)];return [median(ls),median(as),median(bs)];}
 
 function trackClosedRimDP(lab:Float32Array,w:number,h:number,center:Point,guideRadii:Float32Array):Float32Array{
-const N=360,searchIn=11,searchOut=5,step=.5,M=Math.round((searchIn+searchOut)/step)+1;
+const N=360,searchIn=ep('searchIn',11),searchOut=ep('searchOut',5),step=.5,M=Math.round((searchIn+searchOut)/step)+1;
 const energy=new Float32Array(N*M);
 for(let deg=0;deg<N;deg++){
 const rad=deg*Math.PI/180,ux=Math.cos(rad),uy=Math.sin(rad),baseR=guideRadii[deg];
@@ -232,7 +233,7 @@ const outerBias=1+(m/M)*.45;
 if(!passedOuterRim){energy[deg*M+m]=rayGrad[m]*outerBias;if(rayGrad[m]>=outerThreshold&&m<M-2&&rayGrad[m]>=rayGrad[m+1])passedOuterRim=true;}
 else energy[deg*M+m]=rayGrad[m]*.35;
 }}
-const dp=new Float32Array(N*M),back=new Int16Array(N*M),smoothnessPenalty=2.8,maxJump=4;
+const dp=new Float32Array(N*M),back=new Int16Array(N*M),smoothnessPenalty=ep('smoothnessPenalty',2.8),maxJump=ep('maxJump',4);
 for(let m=0;m<M;m++)dp[m]=energy[m];
 for(let pass=0;pass<2;pass++){
 if(pass===1){for(let m=0;m<M;m++){let bestScore=-Infinity,bestPrev=m;
@@ -268,10 +269,10 @@ for(let offset=-2;offset>=-maxInwardPx;offset--){
 const r=gR+offset;
 const sx=Math.max(2,Math.min(w-3,Math.round(center.x+ux*r))),sy=Math.max(2,Math.min(h-3,Math.round(center.y+uy*r)));
 const l=lab[(sy*w+sx)*3],tex=localLuminanceStd(lab,w,h,sx,sy);
-if(l>=26&&l<=45&&tex<2.2){consecutiveSmooth++;if(consecutiveSmooth>maxSmoothRun){maxSmoothRun=consecutiveSmooth;plateauInnerOffset=offset;}}
-else{if(maxSmoothRun>=4)break;consecutiveSmooth=0;}
+if(l>=26&&l<=45&&tex<ep('shadowTexture',2.2)){consecutiveSmooth++;if(consecutiveSmooth>maxSmoothRun){maxSmoothRun=consecutiveSmooth;plateauInnerOffset=offset;}}
+else{if(maxSmoothRun>=ep('shadowRun',4))break;consecutiveSmooth=0;}
 }
-if(maxSmoothRun<4)continue;
+if(maxSmoothRun<ep('shadowRun',4))continue;
 let bestRimR=-1,bestGrad=0;
 for(let extra=1;extra<=7;extra+=.5){
 const r=gR+plateauInnerOffset-extra;if(r<gR*.76)break;

@@ -1,5 +1,6 @@
 import {prepareHooverRaster as engine0} from './pixelHoover/quad-2.0.2-production/src/lib/pixelhoover/studio.ts';
-import {prepareHooverRaster as engine1} from './pixelHoover/evolution-2.0.2-baseline/src/lib/pixelhoover/studio.ts';
+// The unchanged baseline dispatches the frozen engine; tuning uses the isolated request-scoped adapter.
+import {prepareHooverRaster as engine1} from './pixelHoover/quad-2.0.2-production/src/lib/pixelhoover/studio.ts';
 import {prepareHooverRaster as engine2} from './pixelHoover/evolution-2.0.2-smooth-3.2/src/lib/pixelhoover/studio.ts';
 import {prepareHooverRaster as engine3} from './pixelHoover/evolution-2.0.2-taper-12/src/lib/pixelhoover/studio.ts';
 export const sourceRevision="aec502d36ba3acda07e5cc2975c4291d2ee86f20";
