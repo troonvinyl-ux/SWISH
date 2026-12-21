@@ -1,4 +1,6 @@
 import fs from 'fs';
+// This unit test exercises registry normalization, not Expo authentication or network calls.
+jest.mock('../swishEdgeService',()=>({invokeEvolution:jest.fn()}));
 import {normalizeParameterValues} from '../swishEdgeParameterService';
 describe('SWISH Edge parameter integration contracts',()=>{
  test('Master Admin mounts parameter laboratory inside existing Evolution panel',()=>{expect(fs.readFileSync('app/master-admin.tsx','utf8')).toContain('<EdgeEvolutionPanel');expect(fs.readFileSync('components/feature/EdgeEvolutionPanel.tsx','utf8')).toContain('<EdgeParameterPanel enabled={enabled}/>');});
