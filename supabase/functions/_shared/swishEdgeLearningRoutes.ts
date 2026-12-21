@@ -4,7 +4,7 @@ import {processParameterizedEdge,evaluateGroundTruth,sourcePolygonMask,LEARNING_
 import {recommendEdgeParameters} from './swishEdgeLearningEvidence.ts';
 import {edgeHash,decodeEdgeRaster} from './swishEdgeEngine.ts';
 import {edgeDownload,edgePut,signedEdge} from './swishEdgeStorage.ts';
-import {simplePolygon} from './pixelHoover/evolution-2.0.2-baseline/src/lib/pixelhoover/polygon.ts';
+import {simplePolygon} from './phq_evolution_2_0_2_baseline__src_lib_pixelhoover_polygon.ts';
 import {encode} from 'npm:fast-png@6.2.0';
 import {EdgeAccessError} from './swishEdgeAuthorization.ts';
 const baselineId='00000000-0000-0000-0000-000000000203';

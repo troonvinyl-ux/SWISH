@@ -1,13 +1,13 @@
 // Experimental adapter around the pinned detector. Frozen production never reads parameter scopes.
 import {encode as pngEncode} from 'npm:fast-png@6.2.0';
 import {processEdgeRaster,decodeEdgeRaster,edgeHash,whitePresentation,inspectAlpha,type EdgeRaster} from './swishEdgeEngine.ts';
-import {detectCoinFence,cutoutFromFence} from './pixelHoover/evolution-2.0.2-baseline/src/lib/pixelhoover/removeCoinBackground.ts';
-import {chromaticPaperFence} from './pixelHoover/evolution-2.0.2-baseline/src/lib/pixelhoover/chromaticPaperFence.ts';
-import {brightMetalFence} from './pixelHoover/evolution-2.0.2-baseline/src/lib/pixelhoover/brightMetalFence.ts';
+import {detectCoinFence,cutoutFromFence} from './phq_evolution_2_0_2_baseline__src_lib_pixelhoover_removeCoinBackground.ts';
+import {chromaticPaperFence} from './phq_evolution_2_0_2_baseline__src_lib_pixelhoover_chromaticPaperFence.ts';
+import {brightMetalFence} from './phq_evolution_2_0_2_baseline__src_lib_pixelhoover_brightMetalFence.ts';
 import {withEdgeParameters} from './swishEdgeParameterScope.ts';
 import {validateEdgeParameters,isBaselineParameters} from './swishEdgeParameters.ts';
-import {simplePolygon} from './pixelHoover/evolution-2.0.2-baseline/src/lib/pixelhoover/polygon.ts';
-import {hasAttachedBackground} from './pixelHoover/quad-2.0.2-production/src/lib/pixelhoover/studio.ts';
+import {simplePolygon} from './phq_evolution_2_0_2_baseline__src_lib_pixelhoover_polygon.ts';
+import {hasAttachedBackground} from './phq_quad_2_0_2_production__src_lib_pixelhoover_studio.ts';
 export const LEARNING_ENGINE_REVISION='quad-2.0.2-parameters-v2';
 const encode=(r:EdgeRaster)=>pngEncode({...r,channels:4,depth:8});
 interface Point {x:number;y:number}

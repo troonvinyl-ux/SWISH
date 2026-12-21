@@ -24,6 +24,31 @@ export function verifyVendor(root=process.cwd()) {
  }
  return {manifest,files};
 }
+// OnSpace's deployment copies direct _shared files, but its worker cannot resolve nested vendor paths.
+// Flatten only module specifiers; the verified source, variant bytes and engine hashes stay unchanged.
+export function flatEdgeModule(candidate,name) {
+ return 'phq_'+candidate.replace(/[^a-zA-Z0-9]/g,'_')+'__'+name.replace(/\//g,'_');
+}
+export function flattenEdgeGraph(shared, candidates, files, committedShared) {
+ const modules=new Map();
+ for(const c of candidates)for(const name of files.keys()){
+  const original=path.join(shared,'pixelHoover',c.id,name);
+  modules.set(path.resolve(original),flatEdgeModule(c.id,name));
+ }
+ for(const [original,flat] of modules){
+  const before=fs.readFileSync(original,'utf8');
+  const source=before.replace(/(\bfrom\s*|\bimport\s*)(['"])(\.[^'"]+)\2/g,(all,lead,q,dep)=>{
+   const resolved=path.resolve(path.dirname(original),dep);
+   const target=modules.get(resolved);
+   if(target)return lead+q+'./'+target+q;
+   if(path.dirname(resolved)===path.resolve(shared)&&fs.existsSync(resolved))return lead+q+'./'+path.basename(resolved)+q;
+   throw new Error('Unresolved flattened engine dependency: '+dep+' in '+original);
+  });
+  const result=path.join(shared,flat);
+  if(committedShared&&!fs.readFileSync(path.join(committedShared,flat)).equals(Buffer.from(source)))throw new Error('Committed flattened engine differs from verified source: '+flat);
+  fs.writeFileSync(result,source);
+ }
+}
 export function prepareSwishEdge(root=process.cwd()) {
  const {manifest,files}=verifyVendor(root);
  const out=path.join(root,'.swish-build/edge');
@@ -57,8 +82,11 @@ export function prepareSwishEdge(root=process.cwd()) {
   hashes[candidate.id]=candidate.id==='evolution-2.0.2-baseline'?frozenHashes[candidate.id]:parameterHashes[candidate.id];
  }
  if(frozenHashes[edgeCandidates[0].id]!==frozenHashes[edgeCandidates[1].id])throw new Error('Baseline clone differs from production');
- const registry=edgeCandidates.map((c,i)=>`import {prepareHooverRaster as engine${i}} from './pixelHoover/${c.id==='evolution-2.0.2-baseline'?'quad-2.0.2-production':c.id}/src/lib/pixelhoover/studio.ts';`).join('\n')+
+ const shared=path.join(out,'supabase/functions/_shared');
+ flattenEdgeGraph(shared,edgeCandidates,files,path.join(root,'supabase/functions/_shared'));
+ const registry=edgeCandidates.map((c,i)=>`import {prepareHooverRaster as engine${i}} from './${flatEdgeModule(c.id==='evolution-2.0.2-baseline'?'quad-2.0.2-production':c.id,'src/lib/pixelhoover/studio.ts')}';`).join('\n')+
   `\nexport const sourceRevision=${JSON.stringify(manifest.revision)};\nexport const engineHashes=${JSON.stringify(hashes)};\nexport const engines={${edgeCandidates.map((c,i)=>`${JSON.stringify(c.id)}:engine${i}`).join(',')}};\n`;
+ if(fs.readFileSync(path.join(root,'supabase/functions/_shared/pixelHooverRegistry.generated.ts'),'utf8')!==registry)throw new Error('Committed flattened registry differs from verified generated registry');
  fs.writeFileSync(path.join(out,'supabase/functions/_shared/pixelHooverRegistry.generated.ts'),registry);
  const adapter=path.join(out,'supabase/functions/_shared/swishEdgeEngine.ts');
  const text=fs.readFileSync(adapter,'utf8'),anchor='// GENERATED_REGISTRY_IMPORT';
