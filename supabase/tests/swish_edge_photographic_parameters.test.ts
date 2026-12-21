@@ -7,6 +7,10 @@ Deno.test('actual Flint faces: baseline parity, one slider, preserved original R
  await Deno.mkdir('edge-evidence/parameters',{recursive:true});
  for(const face of ['obverse','reverse']){
   const bytes=await Deno.readFile(`test-lab/studio/flint-1813-${face}.jpeg`),sourceHash=await edgeHash(bytes),frozen=await processEdgeRaster(bytes,'quad-2.0.2-production'),baseline=await processParameterizedEdge(bytes,EDGE_PARAMETER_BASELINE),candidate=await processParameterizedEdge(bytes,{...EDGE_PARAMETER_BASELINE,padding:24});
+  const cached=await processParameterizedEdge(bytes,EDGE_PARAMETER_BASELINE,{reference:frozen}),worker=await processParameterizedEdge(bytes,EDGE_PARAMETER_BASELINE,{reference:frozen,diagnostics:false}),candidateWorker=await processParameterizedEdge(bytes,{...EDGE_PARAMETER_BASELINE,padding:24},{diagnostics:false});
+  for(const key of ['cutout','white','mask','analysis','boundary','fullMask'] as const)assertEquals(await edgeHash(cached[key]),await edgeHash(baseline[key]));
+  assertEquals(worker.metrics.sourceMaskExact,baseline.metrics.sourceMaskExact);assertEquals(await edgeHash(worker.cutout),await edgeHash(baseline.cutout));assertEquals(await edgeHash(worker.mask),await edgeHash(baseline.mask));assertEquals(worker.analysis.length,0);assertEquals(worker.boundary.length,0);
+  assertEquals(await edgeHash(candidateWorker.cutout),await edgeHash(candidate.cutout));assertEquals(await edgeHash(candidateWorker.mask),await edgeHash(candidate.mask));assertEquals(await edgeHash(candidateWorker.fullMask),await edgeHash(candidate.fullMask));assertEquals(candidateWorker.white.length,0);
   const baselineHash=await edgeHash(baseline.cutout),candidateHash=await edgeHash(candidate.cutout);
   assertEquals(baselineHash,await edgeHash(frozen.cutout));assertEquals(await edgeHash(baseline.white),await edgeHash(frozen.white));assertNotEquals(candidateHash,baselineHash);
   assertEquals(await edgeHash(bytes),sourceHash);assertEquals(candidate.metrics.sourceUnchanged,true);assertEquals(candidate.metrics.sourceMaskExact,true);assert(Object.values(candidate.metrics.checks).every(v=>v===true));
