@@ -1,8 +1,8 @@
 // Existing owner-only Evolution routes. Production never reads these parameter drafts.
-import {EDGE_PARAMETER_REGISTRY,validateEdgeParameters} from './swishEdgeParameters.ts';
+import {EDGE_PARAMETER_REGISTRY,validateEdgeParameters,isBaselineParameters} from './swishEdgeParameters.ts';
 import {processParameterizedEdge,evaluateGroundTruth,sourcePolygonMask,LEARNING_ENGINE_REVISION} from './swishEdgeLearningEngine.ts';
 import {recommendEdgeParameters} from './swishEdgeLearningEvidence.ts';
-import {edgeHash,decodeEdgeRaster} from './swishEdgeEngine.ts';
+import {edgeHash,decodeEdgeRaster,edgeBuildHashes,EDGE_SOURCE_REVISION} from './swishEdgeEngine.ts';
 import {edgeDownload,edgePut,signedEdge} from './swishEdgeStorage.ts';
 import {simplePolygon} from './phq_evolution_2_0_2_baseline__src_lib_pixelhoover_polygon.ts';
 import {encode} from 'npm:fast-png@6.2.0';
@@ -14,6 +14,20 @@ function uuid(v:unknown){if(typeof v!=='string'||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-
 async function audit(ctx:any,action:string,data:unknown){check(await ctx.admin.from('swish_edge_events').insert({actor_id:ctx.user.id,action,after_state:data,reason:'Explicit owner parameter operation; production unchanged'}));}
 async function photoForOwner(ctx:any,photoId:string){if(ctx.isOwner!==true)throw new EdgeAccessError(403,'Trusted platform owner required');return check(await ctx.admin.from('swish_edge_photos').select('*').eq('id',uuid(photoId)).single());}
 async function sourceBytes(ctx:any,photo:any){const bytes=await edgeDownload(ctx.admin,'swish-edge-originals',photo.original_path);if(await edgeHash(bytes)!==photo.source_sha256)throw new Error('Original hash mismatch');return bytes;}
+// Reuse only the owner's completed, current-build immutable production benchmark.
+async function baselineReference(ctx:any,photo:any,p:Record<string,number>,diagnostics:boolean){
+ if(!isBaselineParameters(p))return undefined;
+ const db=ctx.admin,build=edgeBuildHashes()['quad-2.0.2-production'];if(!build)return undefined;
+ const rows=check(await db.from('swish_edge_runs').select('id,original_sha256,output_sha256,cutout_path,white_path,mask_path,metrics,defects').eq('user_id',ctx.user.id).eq('photo_id',photo.id).eq('version_id','quad-2.0.2-production').eq('outcome','ready').not('job_id','is',null).eq('original_sha256',photo.source_sha256).order('created_at',{ascending:false}).limit(10));
+ for(const row of rows){const m=row.metrics;if(!m||m.sourceRevision!==EDGE_SOURCE_REVISION||m.engineBuildHash!==build||m.outputHash!==row.output_sha256||!m.checks||!Object.values(m.checks).every(v=>v===true))continue;
+  if(![row.cutout_path,row.mask_path,row.white_path].every(path=>typeof path==='string'&&path.startsWith(ctx.user.id+'/')))continue;
+  try{const cutout=await edgeDownload(db,'swish-edge-experiments',row.cutout_path);if(await edgeHash(cutout)!==row.output_sha256)continue;
+   const mask=await edgeDownload(db,'swish-edge-experiments',row.mask_path),white=diagnostics?await edgeDownload(db,'swish-edge-experiments',row.white_path):new Uint8Array(0);
+   return {cutout,mask,white,metrics:m,defects:Array.isArray(row.defects)?row.defects:[]};
+  }catch{/* Missing archived artifact: fall back to normal frozen reference, never fabricate output. */}
+ }
+ return undefined;
+}
 async function profileForOwner(ctx:any,id:string){const p=check(await ctx.admin.from('swish_edge_parameter_profiles').select('*').eq('id',uuid(id)).single());if(p.engine_revision!==LEARNING_ENGINE_REVISION)throw new EdgeAccessError(409,'Load the current baseline or save a new parameter-v2 profile');validateEdgeParameters(p.parameters);return p;}
 async function saveProfile(ctx:any,parameters:Record<string,number>,name:string){const p=check(await ctx.admin.from('swish_edge_parameter_profiles').insert({actor_id:ctx.user.id,name:name.trim().slice(0,100),parameters,engine_revision:LEARNING_ENGINE_REVISION}).select('*').single());await audit(ctx,'save_parameter_profile',{profileId:p.id,parameters});return p;}
 async function reserve(ctx:any){const r=await ctx.admin.rpc('swish_edge_reserve',{p_user_id:ctx.user.id});if(r.error||r.data!==true)throw new EdgeAccessError(429,'Bounded experimental minute budget reached');}
@@ -60,14 +74,14 @@ export async function handleEdgeLearning(ctx:any,body:Record<string,any>):Promis
   if(specs.length!==EDGE_PARAMETER_REGISTRY.length||EDGE_PARAMETER_REGISTRY.some(p=>{const r=specs.find((v:any)=>v.key===p.key);return !r||['baseline','min','max','step'].some(k=>r[k]!==p[k as keyof typeof p]);}))throw new EdgeAccessError(409,'Database and compiled parameter registries differ');
   for(const job of jobs.data)if(job.status==='complete')await persistSuggestions(ctx,job);
   const suggestions=check(await db.from('swish_edge_parameter_suggestions').select('*').eq('actor_id',ctx.user.id).order('created_at',{ascending:false}).limit(40));
-  return {registry:specs,profiles:profiles.data,draft:draft.data,photos:await Promise.all(photos.data.map(async(p:any)=>({...p,originalUrl:await signedEdge(db,'swish-edge-originals',p.original_path)}))),samples:samples.data,jobs:jobs.data,suggestions,baselineId,engineRevision:LEARNING_ENGINE_REVISION,settings:settings.data};
+  return {registry:specs,profiles:profiles.data,draft:draft.data,photos:await Promise.all(photos.data.map(async(p:any)=>({...p,originalUrl:await signedEdge(db,'swish-edge-originals',p.original_path)}))),samples:samples.data,jobs:jobs.data,suggestions,baselineId,engineRevision:LEARNING_ENGINE_REVISION,settings:settings.data,workerRevision:'lab-worker-reference-v1'};
  }
  if(route==='original_info'){const photo=await photoForOwner(ctx,body.photoId),source=decodeEdgeRaster(await sourceBytes(ctx,photo));return {photoId:photo.id,width:source.width,height:source.height,sourceHash:photo.source_sha256};}
  if(route==='save_parameters')return {draft:check(await db.rpc('swish_edge_save_parameter_draft',{p_actor:ctx.user.id,p_parameters:validateEdgeParameters(body.parameters),p_revision:body.revision??null}))};
  if(route==='save_profile'){if(typeof body.name!=='string'||!body.name.trim())throw new EdgeAccessError(400,'Profile name required');return {profile:await saveProfile(ctx,validateEdgeParameters(body.parameters),body.name)};}
  if(route==='preview_parameters'){
   const p=validateEdgeParameters(body.parameters),photo=await photoForOwner(ctx,body.photoId),hash=await edgeHash(new TextEncoder().encode(JSON.stringify({parameters:canonical(p),source:photo.source_sha256,engine:LEARNING_ENGINE_REVISION}))),prior=check(await db.from('swish_edge_parameter_runs').select('*').eq('actor_id',ctx.user.id).eq('photo_id',photo.id).eq('parameter_hash',hash).limit(1));let run=prior[0];
-  if(!run){await reserve(ctx);const out=await processParameterizedEdge(await sourceBytes(ctx,photo),p),root=`${ctx.user.id}/parameters/${hash}`;for(const [name,bytes] of Object.entries({transparent:out.cutout,white:out.white,mask:out.mask,analysis:out.analysis,boundary:out.boundary}))await edgePut(db,'swish-edge-experiments',root+'/'+name+'.png',bytes,'image/png');run=check(await db.from('swish_edge_parameter_runs').insert({actor_id:ctx.user.id,photo_id:photo.id,parameters:p,parameter_hash:hash,source_sha256:photo.source_sha256,artifact_root:root,metrics:{...out.metrics,baselineIdentical:out.baselineIdentical,outputHash:await edgeHash(out.cutout)}}).select('*').single());}
+  if(!run){await reserve(ctx);const out=await processParameterizedEdge(await sourceBytes(ctx,photo),p,{reference:await baselineReference(ctx,photo,p,true)}),root=`${ctx.user.id}/parameters/${hash}`;for(const [name,bytes] of Object.entries({transparent:out.cutout,white:out.white,mask:out.mask,analysis:out.analysis,boundary:out.boundary}))await edgePut(db,'swish-edge-experiments',root+'/'+name+'.png',bytes,'image/png');run=check(await db.from('swish_edge_parameter_runs').insert({actor_id:ctx.user.id,photo_id:photo.id,parameters:p,parameter_hash:hash,source_sha256:photo.source_sha256,artifact_root:root,metrics:{...out.metrics,baselineIdentical:out.baselineIdentical,outputHash:await edgeHash(out.cutout)}}).select('*').single());}
   const urls:any={original:await signedEdge(db,'swish-edge-originals',photo.original_path)};for(const name of ['transparent','white','mask','analysis','boundary'])urls[name]=await signedEdge(db,'swish-edge-experiments',run.artifact_root+'/'+name+'.png');return {run,urls};
  }
  if(route==='consent_sample'){
@@ -102,7 +116,7 @@ export async function handleEdgeLearning(ctx:any,body:Record<string,any>):Promis
   try{
    if(job.engine_revision!==LEARNING_ENGINE_REVISION)throw new Error('Current parameter revision required');if(!item.photoId)throw new Error('Missing benchmark original');const photo=await photoForOwner(ctx,item.photoId);
    if(job.kind==='optimise'){const s=check(await db.from('swish_edge_learning_samples').select('*').eq('photo_id',photo.id).maybeSingle());if(!s?.consented||!s.verified_at||!s.verified_by||s.split!==item.split||s.mask_sha256!==item.maskHash||s.mask_path!==item.maskPath)throw new Error('Consent withdrawn or verified ground truth changed');}
-   const started=performance.now(),out=await processParameterizedEdge(await sourceBytes(ctx,photo),job.candidates[candidate]),metrics:any={...out.metrics,processingMs:Math.round(performance.now()-started),outputHash:await edgeHash(out.cutout)};
+   const started=performance.now(),p=validateEdgeParameters(job.candidates[candidate]),out=await processParameterizedEdge(await sourceBytes(ctx,photo),p,{reference:await baselineReference(ctx,photo,p,false),diagnostics:false}),metrics:any={...out.metrics,processingMs:Math.round(performance.now()-started),outputHash:await edgeHash(out.cutout)};
    if(metrics.sourceMaskExact!==true||!Object.values(out.metrics.checks).every(v=>v===true))throw new Error('Exact source mask or experimental safety gate failed');
    if(item.maskPath){const bytes=await edgeDownload(db,'swish-edge-experiments',item.maskPath);if(await edgeHash(bytes)!==item.maskHash)throw new Error('Verified mask hash mismatch');const mask=decodeEdgeRaster(bytes);if(mask.width!==out.source.width||mask.height!==out.source.height)throw new Error('Verified mask coordinates differ');Object.assign(metrics,evaluateGroundTruth(out.fullMask,Uint8Array.from({length:mask.width*mask.height},(_,i)=>mask.data[i*4]>127?1:0),mask.width,mask.height));}
    const root=`${ctx.user.id}/learning/${job.id}/${job.cursor}/${job.claim_id}`;await edgePut(db,'swish-edge-experiments',root+'/transparent.png',out.cutout,'image/png');await edgePut(db,'swish-edge-experiments',root+'/mask.png',out.mask,'image/png');result={...result,status:'ready',metrics,artifactRoot:root,sourceHash:photo.source_sha256,parameters:job.candidates[candidate]};
@@ -115,4 +129,4 @@ export async function handleEdgeLearning(ctx:any,body:Record<string,any>):Promis
  return null;
 }
 // Bounded runtime work; the scheduled authenticated worker is the durable backstop.
-export async function continueEdgeLearning(ctx:any){const start=performance.now();for(let i=0;i<2&&performance.now()-start<90000;i++){try{const r=await handleEdgeLearning(ctx,{route:'learning_worker'});if(r?.idle)return;}catch(e){console.error('[swish-edge-evolution] bounded learning worker paused',e instanceof EdgeAccessError?e.status:'processing');return;}if(i===0)await new Promise(resolve=>setTimeout(resolve,6500));}}
+export async function continueEdgeLearning(ctx:any){try{await handleEdgeLearning(ctx,{route:'learning_worker'});}catch(e){console.error('[swish-edge-evolution] bounded learning worker paused',e instanceof EdgeAccessError?e.status:'processing');}}
