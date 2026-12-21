@@ -1,4 +1,5 @@
 // Experimental adapter around the pinned detector. Frozen production never reads parameter scopes.
+// bb
 import {encode as pngEncode} from 'npm:fast-png@6.2.0';
 import {processEdgeRaster,decodeEdgeRaster,edgeHash,whitePresentation,inspectAlpha,type EdgeRaster} from './swishEdgeEngine.ts';
 import {detectCoinFence,cutoutFromFence} from './phq_evolution_2_0_2_baseline__src_lib_pixelhoover_removeCoinBackground.ts';
