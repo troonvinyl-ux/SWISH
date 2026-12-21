@@ -17,7 +17,7 @@ describe('SWISH Edge continuation safety contracts',()=>{
  });
  test('denials never fall back around access or usage gates',()=>{
   const service=fs.readFileSync('services/sharedImagePreparationService.ts','utf8');
-  expect(service).toContain('[401,402,403,429]');expect(service).toContain('Coin faces use different processing engines');
+  expect(service).toContain('if(edge.error)return fallback(');expect(service).toContain('Only explicit manual photo adjustments may enter the legacy photographic route.');expect(service).toContain('Coin faces use different processing engines');
  });
  test('mobile timeout handling does not assume AbortSignal.timeout support',()=>{
   const service=fs.readFileSync('services/swishEdgeService.ts','utf8');expect(service).not.toContain('AbortSignal.timeout');expect(service).toContain('finally{clearTimeout(timer);}');

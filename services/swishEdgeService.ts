@@ -10,11 +10,11 @@ export async function edgeFailure(error:Error):Promise<string>{if(error instance
 export async function readProductionEdgeControl():Promise<EdgeControl|null>{
  const client=getSupabaseClient();if(typeof client.from!=='function')return null;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4000);
- try{const r=await client.from('swish_edge_control').select('enabled,production_id').eq('id',true).maybeSingle().abortSignal(controller.signal);return r.error?null:r.data;}catch{return null;}finally{clearTimeout(timer);}
+ try{const r=await client.from('swish_edge_control').select('enabled,production_id').eq('id',true).abortSignal(controller.signal).maybeSingle();return r.error?null:r.data;}catch{return null;}finally{clearTimeout(timer);}
 }
 export async function archiveEdgeOriginal(uri:string,tenantId:string,signal?:AbortSignal):Promise<string>{
  if(signal?.aborted)throw new Error('Processing cancelled');const client=getSupabaseClient(),session=await client.auth.getSession();if(session.error||!session.data.session)throw new Error('Verified SWISH session required');
- const original=await readOriginalBytes(uri);if(!['image/jpeg','image/png'].includes(original.contentType))throw new Error('Pixel Hoover accepts JPEG/PNG originals; existing route remains available');
+ const original=await readOriginalBytes(uri);if(!['image/jpeg','image/png'].includes(original.contentType))throw new Error('Pixel Hoover accepts JPEG/PNG originals; original retained');
  const path=`${session.data.session.user.id}/${tenantId}/${original.hash}.${original.extension}`,storage=client.storage.from('swish-edge-originals');
  const upload=await storage.upload(path,original.bytes,{contentType:original.contentType,upsert:false});if(upload.error&&!/already exists|duplicate/i.test(upload.error.message))throw new Error('Immutable original archive upload failed');
  if(signal?.aborted)throw new Error('Processing cancelled');

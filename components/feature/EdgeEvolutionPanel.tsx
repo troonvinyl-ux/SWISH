@@ -15,8 +15,8 @@ export const EdgeEvolutionPanel=memo(function EdgeEvolutionPanel({enabled}:EdgeE
  const engine=useEdgeEvolution(),app=useApp(),{showAlert}=useAlert();const [version,setVersion]=useState('evolution-2.0.2-baseline'),[fixtureId,setFixtureId]=useState('coin-01-obverse'),[notes,setNotes]=useState('');
  useEffect(()=>{if(enabled)engine.activate();},[enabled,engine.activate]);
  const data=engine.snapshot,batch=data?.batches.find(r=>r.id===engine.batchId);
- const fixtureImages=useMemo(()=>new Map((data?.fixtureImages??[]).map(r=>[r.fixture_id,r]).reverse()),[data?.fixtureImages]);
- const jobs=useMemo(()=>new Map((data?.jobs??[]).filter(r=>r.version_id===batch?.version_id).map(r=>[r.fixture_id,r])),[data?.jobs,batch?.version_id]);
+ const fixtureImages=useMemo(()=>new Map((data?.fixtureImages??[]).map(r=>[r.fixture_id,r] as const).reverse()),[data?.fixtureImages]);
+ const jobs=useMemo(()=>new Map((data?.jobs??[]).filter(r=>r.version_id===batch?.version_id).map(r=>[r.fixture_id,r] as const)),[data?.jobs,batch?.version_id]);
  const completed=(data?.jobs??[]).filter(r=>!['queued','running'].includes(r.status)).length;
  if(!enabled)return null;
  const pick=async()=>{if(!app.tenant?.id){showAlert('Open your business account first','Benchmark originals must be attached to your own SWISH tenant.');return;}try{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:1,allowsEditing:false});if(!r.canceled&&r.assets[0])await engine.attach(r.assets[0].uri,app.tenant.id,fixtureId);}catch(e){showAlert('Photograph selection failed',e instanceof Error?e.message:'Try again');}};
