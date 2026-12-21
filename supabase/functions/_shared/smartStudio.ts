@@ -32,7 +32,7 @@ export interface StudioTransform {
 }
 export interface StudioResult {
  version: string; status: 'ready' | 'review' | 'fallback'; originalUri: string;
- enhancedUri?: string; maskUri?: string; sourceHash?: string; cacheKey?: string;
+ enhancedUri?: string; maskUri?: string; sourceHash?: string; cacheKey?: string; engineVersion?:string; engineBuildHash?:string; processingInputHash?:string; inputMode?:'archived-original'|'bounded-copy';
  variants?:CoinPhotoVariants; settings?:CoinPhotoSettings; segmentationKey?:string; restored?:boolean; approved?:boolean;
  detection?: StudioDetection; transform?: StudioTransform; confidence: number;
  warnings: string[]; diagnostics?: string[]; quality: { sourcePixelsOnly: boolean; completeness: string;

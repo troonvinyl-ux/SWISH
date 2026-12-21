@@ -1,4 +1,5 @@
 // Build adapter only: the pinned segmentation core is copied and checksum-verified by CI.
+import {severelyPinchedAlpha} from './swishEdgeMaskSafety.ts';
 import * as compiledRegistry from './pixelHooverRegistry.generated.ts';
 import {decode as jpegDecode,encode as jpegEncode} from 'npm:jpeg-js@0.4.4';
 import {decode as pngDecode,encode as pngEncode} from 'npm:fast-png@6.2.0';
@@ -44,7 +45,7 @@ export async function processEdgeRaster(bytes:Uint8Array,versionId:string){
  if(!unchanged||!alpha.foreground||!alpha.transparent||!closeCrop)throw new Error('Output protection/alpha/crop checks failed');
  const white=whitePresentation(cutout),mask:EdgeRaster={width:cutout.width,height:cutout.height,data:new Uint8ClampedArray(cutout.data.length)};
  for(let p=0;p<cutout.width*cutout.height;p++){mask.data[p*4]=mask.data[p*4+1]=mask.data[p*4+2]=cutout.data[p*4+3];mask.data[p*4+3]=255;}
- const defects:string[]=[...(out.warnings??[])];if(alpha.occupancy<.25||alpha.occupancy>.9)defects.push('Unusual foreground occupancy; administrative review required');
+ const defects:string[]=[...(out.warnings??[])];if(severelyPinchedAlpha(cutout.data,cutout.width,cutout.height))defects.push('Severely constricted coin silhouette; retain original for manual review');if(alpha.occupancy<.25||alpha.occupancy>.9)defects.push('Unusual foreground occupancy; administrative review required');
  return {cutout:encodePng(cutout),white:encodePng(white),jpeg:new Uint8Array(jpegEncode({width:white.width,height:white.height,data:white.data},95).data),mask:encodePng(mask),
   metrics:{sourceRevision:EDGE_SOURCE_REVISION,engineBuildHash:edgeBuildHashes()[versionId],sourceWidth:source.width,sourceHeight:source.height,width:cutout.width,height:cutout.height,sourceBounds:out.bounds,alpha,processingMs,sourceUnchanged:unchanged,sourcePixelSampling:'Frozen engine copies nearest original RGB; no colour enhancement',estimatedWorkingBytes:source.width*source.height*24+1200*1200*8,memoryMeasurement:'Estimated buffer footprint, not measured peak RSS',checks:{sourceUnchanged:unchanged,foregroundPresent:true,transparencyPresent:true,closeCrop:true}},defects};
 }

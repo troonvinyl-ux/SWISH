@@ -2,13 +2,13 @@
 // The Cloud request stores verified derivatives; original evidence is never replaced.
 import * as ImageManipulator from 'expo-image-manipulator';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto';
+import { CryptoDigestAlgorithm, digestStringAsync, digest } from 'expo-crypto';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { getSupabaseClient } from '@/template';
 import { SMART_STUDIO_VERSION, COIN_PRESENTATION_VERSION, COIN_PROCESSING_VERSION, shouldAutoRemoveBackground, studioImageIsUsable, studioFallbackWarnings, type StudioResult, type CoinPhotoSettings, type CoinPhotoVariants } from '@/shared/smartStudio';
 import type { CapturedImage } from './aiIdentificationService';
 import { readOriginalBytes } from './originalImageService';
-import { readProductionEdgeControl, archiveEdgeOriginal } from './swishEdgeService';
+import { archiveEdgeOriginal } from './swishEdgeService';
 export interface StudioRequest {original:{uri:string;width?:number;height?:number};nicheId?:string;tenantId?:string;angle?:string;hint?:string;additionalPhotos?:Array<{uri:string;angle:string}>;quality?:'standard'|'high';signal?:AbortSignal;timeoutMs?:number;settings?:CoinPhotoSettings}
 export interface PreparedObjectImageReference {enhancedUri:string;warning:string;generatedBy?:string;studio?:StudioResult}
 const flights=new Map<string,Promise<StudioResult>>();
@@ -31,38 +31,42 @@ async function process(request:StudioRequest,signal:AbortSignal):Promise<StudioR
  const uri=request.original.uri,client=getSupabaseClient();checkSignal(signal);
  const session=await client.auth.getSession(),userId=session.data.session?.user.id;
  if(session.error||!userId)throw new Error('Verified session required; original retained.');checkSignal(signal);
- const route=await readProductionEdgeControl();checkSignal(signal);
- const useEdge=route?.enabled===true&&!request.settings?.boundary&&!request.settings?.holes?.length&&!request.settings?.knownCircular&&!request.settings?.rotation&&!request.settings?.exposure&&!request.settings?.warmth&&(request.settings?.contrast==null||request.settings.contrast===1.06)&&(request.settings?.sharpening==null||request.settings.sharpening===.12);
- const originalHash=await originalFingerprint(uri);checkSignal(signal);const settings=normalizedSettings(request.settings);
- const hash=await digestStringAsync(CryptoDigestAlgorithm.SHA256,JSON.stringify({version:SMART_STUDIO_VERSION,presentation:COIN_PRESENTATION_VERSION,processing:request.nicheId==='coins'?(useEdge?route?.production_id:COIN_PROCESSING_VERSION):undefined,originalHash,userId,tenantId:request.tenantId,nicheId:request.nicheId,quality:request.quality??'high',settings})),key=`@swish_studio:${userId}:${hash}`;
+ const automatic=!request.settings?.boundary&&!request.settings?.holes?.length&&!request.settings?.knownCircular&&!request.settings?.rotation&&!request.settings?.exposure&&!request.settings?.warmth&&(request.settings?.contrast==null||request.settings.contrast===1.06)&&(request.settings?.sharpening==null||request.settings.sharpening===.12);
+ const useEdge=request.nicheId==='coins'&&automatic;
+ let route:any=null;
+ if(useEdge){
+  const status=await client.functions.invoke('swish-edge-remove-background',{body:{route:'status'},signal});checkSignal(signal);
+  if(status.error||!status.data?.enabled||!status.data?.built)return fallback(uri,'Shared SWISH engine unavailable or not active. Original retained.');
+  route=status.data;
+  if(route.sourceRevision!=='aec502d36ba3acda07e5cc2975c4291d2ee86f20'||! /^[a-f0-9]{64}$/.test(route.buildHashes?.[route.versionId]??''))return fallback(uri,'Shared SWISH engine revision not verified. Original retained.');
+ }
+ const originalHash=await originalFingerprint(uri);const rawHash=useEdge?Array.from(new Uint8Array(await digest(CryptoDigestAlgorithm.SHA256,new Uint8Array((await readOriginalBytes(uri)).bytes))),v=>v.toString(16).padStart(2,'0')).join(''):undefined;checkSignal(signal);const settings=normalizedSettings(request.settings);
+ const hash=await digestStringAsync(CryptoDigestAlgorithm.SHA256,JSON.stringify({version:SMART_STUDIO_VERSION,presentation:COIN_PRESENTATION_VERSION,processing:request.nicheId==='coins'?(useEdge?route?.versionId:COIN_PROCESSING_VERSION):undefined,engineBuild:useEdge?route.buildHashes[route.versionId]:undefined,inputContract:'archived-first-v1',originalHash,userId,tenantId:request.tenantId,nicheId:request.nicheId,quality:request.quality??'high',settings})),key=`@swish_studio:${userId}:${hash}`;
  const cached=await AsyncStorage.getItem(key).catch(()=>null);checkSignal(signal);
- if(cached){try{const saved=JSON.parse(cached);if(studioImageIsUsable(saved)&&saved.cachedAt>Date.now()-6*60*60*1000)return {...saved,originalUri:uri};}catch{}}
+ if(cached){try{const saved=JSON.parse(cached);if(studioImageIsUsable(saved)&&(!useEdge||(saved.engineVersion===route.versionId&&saved.engineBuildHash===route.buildHashes[route.versionId]&&saved.sourceHash===rawHash&&saved.processingInputHash&&saved.inputMode))&&saved.cachedAt>Date.now()-6*60*60*1000)return {...saved,originalUri:uri};}catch{}}
  const existing=flights.get(key);if(existing)return {...await existing,originalUri:uri};
  const work=(async()=>{
   // Expo ImageManipulator decodes EXIF orientation into the processing copy; the archived bytes remain untouched.
   const imageDataUrl=await copy(uri,request.quality==='standard'?1280:1600,signal,request.original.width,request.original.height);
-  checkSignal(signal);let data:any=null,error:any=null,rollbackWarning='';
-  if(useEdge&&request.tenantId){
-   try{
-    const originalPath=await archiveEdgeOriginal(uri,request.tenantId,signal);checkSignal(signal);
-    const edge=await client.functions.invoke('swish-edge-remove-background',{body:{imageDataUrl,originalPath,tenantId:request.tenantId,nicheId:'coins'},signal});
-    checkSignal(signal);
-    if(edge.error){const status=edge.error instanceof FunctionsHttpError?edge.error.context?.status:undefined;if([401,402,403,429].includes(status??0))throw edge.error;rollbackWarning=await errorDetail(edge.error);}
-    else if(edge.data?.status==='ready'&&edge.data?.quality?.method==='pixelhoover'&&studioImageIsUsable(edge.data))data=edge.data;
-    else rollbackWarning='Pixel Hoover output requires review; existing photographic route used.';
-   }catch(cause){
-    checkSignal(signal);if(cause instanceof FunctionsHttpError&&[401,402,403,429].includes(cause.context?.status??0))throw new Error(await errorDetail(cause));
-    rollbackWarning=cause instanceof Error?cause.message:'Pixel Hoover unavailable; existing photographic route used.';
-   }
+  checkSignal(signal);let data:any=null,error:any=null;
+  if(useEdge){
+   if(!request.tenantId)return fallback(uri,'Verified tenant required. Original retained.');
+   const originalPath=await archiveEdgeOriginal(uri,request.tenantId,signal);checkSignal(signal);
+   const edge=await client.functions.invoke('swish-edge-remove-background',{body:{imageDataUrl,originalPath,tenantId:request.tenantId,nicheId:'coins'},signal});checkSignal(signal);
+   if(edge.error)return fallback(uri,await errorDetail(edge.error));
+   const x=edge.data;
+   if(x?.status!=='ready'||x.quality?.method!=='pixelhoover'||!studioImageIsUsable(x)||x.engineVersion!==route.versionId||x.engineBuildHash!==route.buildHashes[route.versionId]||x.sourceHash!==rawHash||! /^[a-f0-9]{64}$/.test(x.processingInputHash??'')||!['archived-original','bounded-copy'].includes(x.inputMode)||(x.inputMode==='archived-original'&&x.processingInputHash!==rawHash))return fallback(uri,'Shared SWISH cutout could not be verified. Original retained.');
+   data=x;
+  }else{
+   // Only explicit manual photo adjustments may enter the legacy photographic route.
+   const legacy=await client.functions.invoke('swish-coin-image-enhance',{body:{imageDataUrl,tenantId:request.tenantId,nicheId:request.nicheId,settings},signal});data=legacy.data;error=legacy.error;
   }
-  if(!data){const legacy=await client.functions.invoke('swish-coin-image-enhance',{body:{imageDataUrl,tenantId:request.tenantId,nicheId:request.nicheId,settings},signal});data=legacy.data;error=legacy.error;}
   if(error)throw new Error(await errorDetail(error));checkSignal(signal);
-  if(rollbackWarning&&data)data={...data,warnings:[...(Array.isArray(data.warnings)?data.warnings:[]),`Pixel Hoover rollback: ${rollbackWarning}`]};
   if(data?.version!==SMART_STUDIO_VERSION||!['ready','review','fallback'].includes(data?.status))throw new Error('Studio returned no usable reference/provenance.');
   if(data.status!=='fallback'&&!studioImageIsUsable(data))throw new Error('No validated photographic cutout; original retained.');
   const diagnostics:string[]=[...(Array.isArray(data.warnings)?data.warnings.filter((message:unknown):message is string=>typeof message==='string'):[])];
   const result:StudioResult={...data,originalUri:uri,warnings:data.status==='fallback'?studioFallbackWarnings(diagnostics.length?diagnostics:['Background removal unavailable. Your original photo is safe.']):[...new Set([...diagnostics,warning])],...(data.status==='fallback'?{diagnostics}:{} )};
-  if(result.enhancedUri&&!rollbackWarning)await AsyncStorage.setItem(key,JSON.stringify({...result,cachedAt:Date.now()})).catch(()=>{});return result;
+  if(result.enhancedUri)await AsyncStorage.setItem(key,JSON.stringify({...result,cachedAt:Date.now()})).catch(()=>{});return result;
  })();flights.set(key,work);try{return await work;}finally{flights.delete(key);}
 }
 /** Whole-operation timeout includes auth/codecs/cache/network. */

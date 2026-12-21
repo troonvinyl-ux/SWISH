@@ -18,3 +18,15 @@ function evidenceJob(){const manifest=[{photoId:'train',split:'training',silhoue
 Deno.test('suggestions contain measured numerical changes and validation protection',()=>{const job=evidenceJob(),r=recommendEdgeParameters(job);assertEquals(r.length,1);assertEquals(r[0].evidence.backgroundReductionPct,20);assertEquals(r[0].evidence.changes,[{key:'smoothnessPenalty',current:2.8,recommended:2.7}]);const validation=job.results.find(r=>r.photoId==='validate'&&r.candidate===1)!;validation.metrics.coinPixelsLost=1;assertEquals(recommendEdgeParameters(job),[]);validation.metrics.coinPixelsLost=0;validation.metrics.maskOverlap=.89;assertEquals(recommendEdgeParameters(job),[]);});
 Deno.test('missing exact-mask provenance blocks suggestions',()=>{const job=evidenceJob();(job.results[0].metrics as any).sourceMaskExact=undefined;assertEquals(recommendEdgeParameters(job),[]);});
 Deno.test('failed or missing faces and incomplete training evidence never suggest improvements',()=>{const job=evidenceJob();job.results[0].status='failed';assertEquals(recommendEdgeParameters(job),[]);const incomplete=evidenceJob();incomplete.results.pop();assertEquals(recommendEdgeParameters(incomplete),[]);});
+
+import {canUseArchivedOriginal,chooseProductionInput} from '../functions/_shared/swishEdgeInput.ts';
+import {severelyPinchedAlpha} from '../functions/_shared/swishEdgeMaskSafety.ts';
+Deno.test('archive is authoritative for supported originals, not the client re-encode',()=>{
+ const original=encode({...syntheticRaster(),channels:4,depth:8}),copy=new Uint8Array([1,2,3]);assert(canUseArchivedOriginal(original));assertEquals(chooseProductionInput(original,copy).bytes,original);assertEquals(chooseProductionInput(original,copy).mode,'archived-original');
+ const large=original.slice();new DataView(large.buffer,large.byteOffset).setUint32(16,8000);assert(!canUseArchivedOriginal(large));assertEquals(chooseProductionInput(large,copy).mode,'bounded-copy');assertThrows(()=>chooseProductionInput(large));
+});
+Deno.test('severely pinched bow-tie cutout is flagged but a broad irregular coin is not',()=>{
+ const w=128,h=128,data=new Uint8ClampedArray(w*h*4),coin=syntheticRaster();assert(!severelyPinchedAlpha(Uint8ClampedArray.from(coin.data.map((v,i)=>i%4===3?(Math.hypot((i>>2)%coin.width-96,Math.floor((i>>2)/coin.width)-96)<54?255:0):v)),coin.width,coin.height));
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(x>8&&x<119&&Math.abs(y-64)<Math.abs(x-64)*.75+2)data[(y*w+x)*4+3]=255;
+ assert(severelyPinchedAlpha(data,w,h));
+});
