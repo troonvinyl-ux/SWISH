@@ -1,4 +1,6 @@
 // Client contract shared by CoinFlip / NumisFlip / NumisPath and external SWISH clients.
+import {Platform} from 'react-native';
+import {archiveOriginalWithRecovery} from './archiveOriginalWithRecovery';
 import {FunctionsHttpError} from '@supabase/supabase-js';
 import {getSupabaseClient} from '@/template';
 import {readOriginalBytes} from './originalImageService';
@@ -16,9 +18,7 @@ export async function archiveEdgeOriginal(uri:string,tenantId:string,signal?:Abo
  if(signal?.aborted)throw new Error('Processing cancelled');const client=getSupabaseClient(),session=await client.auth.getSession();if(session.error||!session.data.session)throw new Error('Verified SWISH session required');
  const original=await readOriginalBytes(uri);if(!['image/jpeg','image/png'].includes(original.contentType))throw new Error('Pixel Hoover accepts JPEG/PNG originals; original retained');
  const path=`${session.data.session.user.id}/${tenantId}/${original.hash}.${original.extension}`,storage=client.storage.from('swish-edge-originals');
- const upload=await storage.upload(path,original.bytes,{contentType:original.contentType,upsert:false});if(upload.error&&!/already exists|duplicate/i.test(upload.error.message))throw new Error('Immutable original archive upload failed');
- if(signal?.aborted)throw new Error('Processing cancelled');
- const readback=await storage.download(path);if(readback.error||!readback.data)throw new Error('Original archive readback failed');const received=new Uint8Array(await readBinaryBlob(readback.data)),sent=new Uint8Array(original.bytes);if(received.length!==sent.length||received.some((v,i)=>v!==sent[i]))throw new Error('Original archive bytes differ; no processed result accepted');
+ await archiveOriginalWithRecovery({signal,upload:()=>storage.upload(path,Platform.OS==='web'?new Blob([original.bytes],{type:original.contentType}):original.bytes,{contentType:original.contentType,upsert:false}),download:()=>storage.download(path),verify:async blob=>{const received=new Uint8Array(await readBinaryBlob(blob)),sent=new Uint8Array(original.bytes);return received.length===sent.length&&!received.some((v,i)=>v!==sent[i]);}});
  return path;
 }
 export async function invokeEvolution(body:Record<string,unknown>){
