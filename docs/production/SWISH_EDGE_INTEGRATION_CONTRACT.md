@@ -12,6 +12,12 @@ Every request requires the existing SWISH session JWT in `Authorization: Bearer 
 
 Open the entitled coin module using the existing `swish_open_module` protocol first. The production endpoint checks `swish_current_module`, caller membership and `swish_can_access_niche`. Free NumisPath collectors retain existing photography reservations. Admin requests additionally require `swish_is_platform_owner`; ordinary subscribers cannot access experiments even if they know a version ID.
 
+## Adaptive Dual-Rim v1 (production baseline)
+
+The source-controlled shared production graph now applies conservative dual-rim correction to the existing opaque-coin fence, independent of the production-selected compiled variant. It learns rim spacing from reliable paired image edges, requires a darker background-coloured plateau and coherent local edge evidence, and abstains on uncertain or irregular sections. The corrected mask is intersected with the original detected mask; RGB samples and archived originals are untouched. Frame-contact and pre-transparent fallback handling is unchanged.
+
+The pinned vendor revision is retained for client compatibility; the generated registry build hashes include the refinement source, so cache keys change without a new database or version selector. Existing benchmark approvals and historical output hashes describe their original build, not photographic acceptance of this update. The existing activation, authorization and rollback controls are unchanged. GitHub main is the delivery source, not evidence of OnSpace deployment.
+
 ## Production photograph request
 
 1. Keep the original locally and in existing canonical save flows. Never replace the capture URI with the cutout.

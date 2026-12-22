@@ -49,15 +49,29 @@ export function flattenEdgeGraph(shared, candidates, files, committedShared) {
   fs.writeFileSync(result,source);
  }
 }
+// Production overlay: apply the same inward-only refinement to every
+// compiled production-selectable variant, without altering pinned vendor bytes.
+function applyDualRim(source) {
+ const patches=[
+  ['const {originalPolygon:fullPolygon,originalCentroid}=fence;', 'const {originalCentroid}=fence;\n const proposed=refineDualRim(original,fence.originalPolygon);\n const fullPolygon=proposed!==fence.originalPolygon&&simplePolygon(proposed)?proposed:fence.originalPolygon;'],
+  ['const mask=rasterizePolygon(fullPolygon,origW,origH);', 'const mask=rasterizePolygon(fullPolygon,origW,origH);\n // A refinement may only remove foreground, never introduce it.\n if(fullPolygon!==fence.originalPolygon){const before=rasterizePolygon(fence.originalPolygon,origW,origH);for(let p=0;p<mask.length;p++)mask[p]&=before[p];}']
+ ];
+ for(const [before,after] of patches){
+  if(source.split(before).length!==2)throw new Error('Dual-rim production overlay anchor mismatch');
+  source=source.replace(before,after);
+ }
+ return "import {refineDualRim} from '../../../../../swishEdgeDualRim.ts';\nimport {simplePolygon} from './polygon.ts';\n"+source;
+}
 export function prepareSwishEdge(root=process.cwd()) {
  const {manifest,files}=verifyVendor(root);
+ const dualRimSource=fs.readFileSync(path.join(root,'supabase/functions/_shared/swishEdgeDualRim.ts'),'utf8');
  const out=path.join(root,'.swish-build/edge');
  if(fs.existsSync(out))throw new Error('Use a clean checkout: existing build is not overwritten.');
  fs.mkdirSync(out,{recursive:true});fs.cpSync(path.join(root,'supabase/functions'),path.join(out,'supabase/functions'),{recursive:true});
  const coreRoot=path.join(out,'supabase/functions/_shared/pixelHoover');
  const hashes={},frozenHashes={},parameterHashes={};
  for(const candidate of edgeCandidates){
-  const transformed=[],frozen=[];
+  const transformed=['shared/swishEdgeDualRim.ts\0'+dualRimSource],frozen=['shared/swishEdgeDualRim.ts\0'+dualRimSource];
   for(const [name,original] of files){
    let source=original;
    for(const patch of candidate.patches.filter(p=>p.file===name)){
@@ -71,6 +85,7 @@ export function prepareSwishEdge(root=process.cwd()) {
     if(!relative.startsWith('.'))relative='./'+relative;
     return quote+relative+quote;
    });
+   if(name==='src/lib/pixelhoover/removeCoinBackground.ts')source=applyDualRim(source);
    frozen.push(name+'\0'+source);
    if(candidate.id==='evolution-2.0.2-baseline'&&name==='src/lib/pixelhoover/removeCoinBackground.ts')source=instrumentExperimental(source);
    fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,source);transformed.push(name+'\0'+source);

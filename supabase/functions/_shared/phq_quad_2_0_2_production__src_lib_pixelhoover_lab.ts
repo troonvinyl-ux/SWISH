@@ -1,4 +1,3 @@
-/*bbbbbbb*/
 import { gaussian } from './phq_quad_2_0_2_production__src_lib_pixelhoover_morphology.ts';
 import type { HooverRaster } from './phq_quad_2_0_2_production__src_lib_pixelhoover_types.ts';
 export interface LabColour { l:number; a:number; b:number }

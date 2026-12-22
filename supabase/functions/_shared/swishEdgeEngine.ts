@@ -1,4 +1,4 @@
-// Build adapter only: the pinned segmentation core is copied and checksum-verified by CI.
+// Build adapter: pinned vendor core plus source-controlled dual-rim production refinement.
 import {severelyPinchedAlpha} from './swishEdgeMaskSafety.ts';
 import * as compiledRegistry from './pixelHooverRegistry.generated.ts';
 import {decode as jpegDecode,encode as jpegEncode} from 'npm:jpeg-js@0.4.4';
@@ -47,7 +47,7 @@ export async function processEdgeRaster(bytes:Uint8Array,versionId:string){
  for(let p=0;p<cutout.width*cutout.height;p++){mask.data[p*4]=mask.data[p*4+1]=mask.data[p*4+2]=cutout.data[p*4+3];mask.data[p*4+3]=255;}
  const defects:string[]=[...(out.warnings??[])];if(severelyPinchedAlpha(cutout.data,cutout.width,cutout.height))defects.push('Severely constricted coin silhouette; retain original for manual review');if(alpha.occupancy<.25||alpha.occupancy>.9)defects.push('Unusual foreground occupancy; administrative review required');
  return {cutout:encodePng(cutout),white:encodePng(white),jpeg:new Uint8Array(jpegEncode({width:white.width,height:white.height,data:white.data},95).data),mask:encodePng(mask),
-  metrics:{sourceRevision:EDGE_SOURCE_REVISION,engineBuildHash:edgeBuildHashes()[versionId],sourceWidth:source.width,sourceHeight:source.height,width:cutout.width,height:cutout.height,sourceBounds:out.bounds,alpha,processingMs,sourceUnchanged:unchanged,sourcePixelSampling:'Frozen engine copies nearest original RGB; no colour enhancement',estimatedWorkingBytes:source.width*source.height*24+1200*1200*8,memoryMeasurement:'Estimated buffer footprint, not measured peak RSS',checks:{sourceUnchanged:unchanged,foregroundPresent:true,transparencyPresent:true,closeCrop:true}},defects};
+  metrics:{sourceRevision:EDGE_SOURCE_REVISION,engineBuildHash:edgeBuildHashes()[versionId],sourceWidth:source.width,sourceHeight:source.height,width:cutout.width,height:cutout.height,sourceBounds:out.bounds,alpha,processingMs,sourceUnchanged:unchanged,sourcePixelSampling:'Nearest original RGB; adaptive dual-rim mask refinement only; no colour enhancement',estimatedWorkingBytes:source.width*source.height*24+1200*1200*8,memoryMeasurement:'Estimated buffer footprint, not measured peak RSS',checks:{sourceUnchanged:unchanged,foregroundPresent:true,transparencyPresent:true,closeCrop:true}},defects};
 }
 export function combineEdgeFaces(first:Uint8Array,second:Uint8Array){const a=decodeEdgeRaster(first),b=decodeEdgeRaster(second);if([a,b].some(r=>r.width!==1200||r.height!==1200))throw new Error('Two prepared 1200px coin faces required');const data=new Uint8ClampedArray(2400*1200*4);for(let y=0;y<1200;y++){data.set(a.data.subarray(y*1200*4,(y+1)*1200*4),y*2400*4);data.set(b.data.subarray(y*1200*4,(y+1)*1200*4),y*2400*4+1200*4);}return {png:encodePng({width:2400,height:1200,data}),jpeg:new Uint8Array(jpegEncode({width:2400,height:1200,data},95).data)};}
 /** Shape comparison only, not ground-truth segmentation accuracy. */

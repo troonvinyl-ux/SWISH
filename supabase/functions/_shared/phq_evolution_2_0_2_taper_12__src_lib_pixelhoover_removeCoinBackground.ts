@@ -1,3 +1,5 @@
+import {refineDualRim} from './swishEdgeDualRim.ts';
+import {simplePolygon} from './phq_evolution_2_0_2_taper_12__src_lib_pixelhoover_polygon.ts';
 export interface RawImageBuffer {width:number;height:number;data:Uint8ClampedArray}
 export interface Point {x:number;y:number}
 export interface CoinRemovalResult {image:RawImageBuffer;boundaryPolygon:Point[];centroid:Point;originalBounds:{left:number;top:number;right:number;bottom:number}}
@@ -323,7 +325,9 @@ export function removeCoinBackground(original:RawImageBuffer,paddingPx=16,maxOut
 }
 export function cutoutFromFence(original:RawImageBuffer,fence:{originalPolygon:Point[];originalCentroid:Point},paddingPx=16,maxOutputSize=512):CoinRemovalResult {
  const {width:origW,height:origH,data:origData}=original;
- const {originalPolygon:fullPolygon,originalCentroid}=fence;
+ const {originalCentroid}=fence;
+ const proposed=refineDualRim(original,fence.originalPolygon);
+ const fullPolygon=proposed!==fence.originalPolygon&&simplePolygon(proposed)?proposed:fence.originalPolygon;
  let minX=origW,minY=origH,maxX=0,maxY=0;
  for(const pt of fullPolygon){minX=Math.min(minX,pt.x);minY=Math.min(minY,pt.y);maxX=Math.max(maxX,pt.x);maxY=Math.max(maxY,pt.y);}
  const originalBounds={left:Math.floor(minX),top:Math.floor(minY),right:Math.ceil(maxX),bottom:Math.ceil(maxY)};
@@ -334,6 +338,8 @@ export function cutoutFromFence(original:RawImageBuffer,fence:{originalPolygon:P
  // Rasterize at SOURCE resolution before sampling. The zero-filled output
  // ensures that neither exterior RGB nor exterior alpha can leak through.
  const mask=rasterizePolygon(fullPolygon,origW,origH);
+ // A refinement may only remove foreground, never introduce it.
+ if(fullPolygon!==fence.originalPolygon){const before=rasterizePolygon(fence.originalPolygon,origW,origH);for(let p=0;p<mask.length;p++)mask[p]&=before[p];}
  const outData=new Uint8ClampedArray(outSize*outSize*4);
  for(let y=0;y<outSize;y++){const sy=Math.round(y/scale-offsetY);if(sy<0||sy>=origH)continue;
  for(let x=0;x<outSize;x++){const sx=Math.round(x/scale-offsetX);if(sx<0||sx>=origW||!mask[sy*origW+sx])continue;
