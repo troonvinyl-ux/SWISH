@@ -8,6 +8,9 @@ on:
       - 'supabase/functions/swish-identify/index.ts'
       - 'supabase/migrations/*numisedge*'
       - 'scripts/test-numisedge-intelligence.mjs'
+      - 'scripts/test-edge-review-copy.mjs'
+      - 'supabase/functions/_shared/swishEdgeReviewInput.ts'
+      - 'supabase/functions/_shared/swishEdgeLearningRoutes.ts'
       - '.github/workflows/numisedge-intelligence.yml'
   pull_request:
     paths:
@@ -15,6 +18,9 @@ on:
       - 'supabase/functions/swish-identify/index.ts'
       - 'supabase/migrations/*numisedge*'
       - 'scripts/test-numisedge-intelligence.mjs'
+      - 'scripts/test-edge-review-copy.mjs'
+      - 'supabase/functions/_shared/swishEdgeReviewInput.ts'
+      - 'supabase/functions/_shared/swishEdgeLearningRoutes.ts'
       - '.github/workflows/numisedge-intelligence.yml'
 permissions:
   contents: read
@@ -27,7 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test scripts/test-numisedge-intelligence.mjs
+      - run: node --test scripts/test-numisedge-intelligence.mjs scripts/test-edge-review-copy.mjs
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x

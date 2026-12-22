@@ -8,6 +8,8 @@ import {edgeDownload,edgePut,signedEdge} from './swishEdgeStorage.ts';
 import {simplePolygon} from './phq_evolution_2_0_2_baseline__src_lib_pixelhoover_polygon.ts';
 import {encode} from 'npm:fast-png@6.2.0';
 import {EdgeAccessError} from './swishEdgeAuthorization.ts';
+import {canUseArchivedOriginal} from './swishEdgeInput.ts';
+import {REVIEW_COPY_REQUIRED,reviewCopyPath,decodeReviewCopy,sameReviewInput} from './swishEdgeReviewInput.ts';
 const baselineId='00000000-0000-0000-0000-000000000203';
 const canonical=(p:Record<string,number>)=>JSON.stringify(Object.keys(p).sort().map(k=>[k,p[k]]));
 function check(r:any):any{if(r.error)throw new EdgeAccessError(409,r.error.message);return r.data;}
@@ -15,6 +17,27 @@ function uuid(v:unknown){if(typeof v!=='string'||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-
 async function audit(ctx:any,action:string,data:unknown){check(await ctx.admin.from('swish_edge_events').insert({actor_id:ctx.user.id,action,after_state:data,reason:'Explicit owner parameter operation; production unchanged'}));}
 async function photoForOwner(ctx:any,photoId:string){if(ctx.isOwner!==true)throw new EdgeAccessError(403,'Trusted platform owner required');return check(await ctx.admin.from('swish_edge_photos').select('*').eq('id',uuid(photoId)).single());}
 async function sourceBytes(ctx:any,photo:any){const bytes=await edgeDownload(ctx.admin,'swish-edge-originals',photo.original_path);if(await edgeHash(bytes)!==photo.source_sha256)throw new Error('Original hash mismatch');return bytes;}
+// Only experimental previews may use a derived copy. Ground-truth masks and promotion
+// benchmarks still read the immutable original. The input hash binds both preview runs.
+async function reviewInput(ctx:any,photo:any,body:any){
+ const original=await sourceBytes(ctx,photo);
+ if(canUseArchivedOriginal(original)){
+  if(body.processingInputHash&&body.processingInputHash!==photo.source_sha256)throw new EdgeAccessError(409,'Archived original is the required review input');
+  return {bytes:original,hash:photo.source_sha256,mode:'archived-original'};
+ }
+ if(photo.user_id!==ctx.user.id)throw new EdgeAccessError(403,'Only the original owner may prepare a bounded review copy');
+ if(body.imageDataUrl){
+  const bytes=decodeReviewCopy(body.imageDataUrl),hash=await edgeHash(bytes);
+  if(body.processingInputHash&&body.processingInputHash!==hash)throw new EdgeAccessError(409,'Review copy hash differs');
+  await edgePut(ctx.admin,'swish-edge-experiments',reviewCopyPath(ctx.user.id,photo.id,hash),bytes,'image/jpeg');
+  return {bytes,hash,mode:'bounded-copy'};
+ }
+ if(!body.processingInputHash)throw new EdgeAccessError(422,REVIEW_COPY_REQUIRED);
+ const hash=body.processingInputHash,bytes=await edgeDownload(ctx.admin,'swish-edge-experiments',reviewCopyPath(ctx.user.id,photo.id,hash));
+ if(await edgeHash(bytes)!==hash||!canUseArchivedOriginal(bytes))throw new EdgeAccessError(409,'Verified bounded review copy unavailable');
+ return {bytes,hash,mode:'bounded-copy'};
+}
+
 // Reuse only the owner's completed, current-build immutable production benchmark.
 async function baselineReference(ctx:any,photo:any,p:Record<string,number>,diagnostics:boolean){
  if(!isBaselineParameters(p))return undefined;
@@ -77,7 +100,8 @@ async function trialPlan(ctx:any,photo:any,baseline:any){
  if(!isBaselineParameters(validateEdgeParameters(baseline.parameters))||baseline.metrics?.baselineIdentical!==true)throw new EdgeAccessError(409,'A frozen baseline preview is required');
  const cutout=await edgeDownload(ctx.admin,'swish-edge-experiments',baseline.artifact_root+'/transparent.png');
  if(await edgeHash(cutout)!==baseline.metrics.outputHash)throw new EdgeAccessError(409,'Baseline output hash differs');
- return planEdgePhotoTrial(decodeEdgeRaster(await sourceBytes(ctx,photo)),decodeEdgeRaster(cutout),baseline.metrics.sourceBounds);
+ const input=await reviewInput(ctx,photo,{processingInputHash:baseline.metrics.processingInputHash});
+ return planEdgePhotoTrial(decodeEdgeRaster(input.bytes),decodeEdgeRaster(cutout),baseline.metrics.sourceBounds);
 }
 async function trialDecision(ctx:any,photoId:string,baselineRunId:string){
  const rows=check(await ctx.admin.from('swish_edge_events').select('action,after_state').eq('actor_id',ctx.user.id).in('action',['photo_trial_approved','photo_trial_rejected']).contains('after_state',{photoId,baselineRunId}).order('created_at',{ascending:false}).limit(1));
@@ -115,10 +139,11 @@ export async function handleEdgeLearning(ctx:any,body:Record<string,any>):Promis
   }
   const candidate=await trialRun(ctx,photo,body.candidateRunId);
   if(!plan.parameters||canonical(validateEdgeParameters(candidate.parameters))!==canonical(plan.parameters)||candidate.metrics?.baselineIdentical!==false||candidate.metrics?.sourceMaskExact!==true)throw new EdgeAccessError(409,'Current photo-specific trial and verified candidate output required');
+  if(!sameReviewInput(candidate.metrics.processingInputHash,baseline.metrics.processingInputHash,photo.source_sha256))throw new EdgeAccessError(409,'Baseline and candidate must use the same photograph copy');
   if(candidate.metrics.outputHash===baseline.metrics.outputHash)throw new EdgeAccessError(409,'Candidate did not change the image');
   const artifact=await edgeDownload(db,'swish-edge-experiments',candidate.artifact_root+'/transparent.png');
   if(await edgeHash(artifact)!==candidate.metrics.outputHash)throw new EdgeAccessError(409,'Candidate output hash differs');
-  const evidence={photoId:photo.id,baselineRunId:baseline.id,candidateRunId:candidate.id,parameters:plan.parameters,baselineOutputHash:baseline.metrics.outputHash,candidateOutputHash:candidate.metrics.outputHash};
+  const evidence={photoId:photo.id,baselineRunId:baseline.id,candidateRunId:candidate.id,parameters:plan.parameters,baselineOutputHash:baseline.metrics.outputHash,candidateOutputHash:candidate.metrics.outputHash,processingInputHash:baseline.metrics.processingInputHash??photo.source_sha256,inputMode:baseline.metrics.inputMode??'archived-original'};
   if(body.action==='reject'){await audit(ctx,'photo_trial_rejected',evidence);return {decision:'reject',job:null};}
   // A visual yes authorises a paired benchmark, not the global production engine.
   // No arbitrary profile may bypass the frozen-version promotion contract.
@@ -134,8 +159,8 @@ export async function handleEdgeLearning(ctx:any,body:Record<string,any>):Promis
  if(route==='save_parameters')return {draft:check(await db.rpc('swish_edge_save_parameter_draft',{p_actor:ctx.user.id,p_parameters:validateEdgeParameters(body.parameters),p_revision:body.revision??null}))};
  if(route==='save_profile'){if(typeof body.name!=='string'||!body.name.trim())throw new EdgeAccessError(400,'Profile name required');return {profile:await saveProfile(ctx,validateEdgeParameters(body.parameters),body.name)};}
  if(route==='preview_parameters'){
-  const p=validateEdgeParameters(body.parameters),photo=await photoForOwner(ctx,body.photoId),hash=await edgeHash(new TextEncoder().encode(JSON.stringify({parameters:canonical(p),source:photo.source_sha256,engine:LEARNING_ENGINE_REVISION}))),prior=check(await db.from('swish_edge_parameter_runs').select('*').eq('actor_id',ctx.user.id).eq('photo_id',photo.id).eq('parameter_hash',hash).limit(1));let run=prior[0];
-  if(!run){await reserve(ctx);const out=await processParameterizedEdge(await sourceBytes(ctx,photo),p,{reference:await baselineReference(ctx,photo,p,true)}),root=`${ctx.user.id}/parameters/${hash}`;for(const [name,bytes] of Object.entries({transparent:out.cutout,white:out.white,mask:out.mask,analysis:out.analysis,boundary:out.boundary}))await edgePut(db,'swish-edge-experiments',root+'/'+name+'.png',bytes,'image/png');run=check(await db.from('swish_edge_parameter_runs').insert({actor_id:ctx.user.id,photo_id:photo.id,parameters:p,parameter_hash:hash,source_sha256:photo.source_sha256,artifact_root:root,metrics:{...out.metrics,baselineIdentical:out.baselineIdentical,outputHash:await edgeHash(out.cutout)}}).select('*').single());}
+  const p=validateEdgeParameters(body.parameters),photo=await photoForOwner(ctx,body.photoId),input=await reviewInput(ctx,photo,body),hash=await edgeHash(new TextEncoder().encode(JSON.stringify({parameters:canonical(p),source:photo.source_sha256,...(input.mode==='bounded-copy'?{input:input.hash}:{}),engine:LEARNING_ENGINE_REVISION}))),prior=check(await db.from('swish_edge_parameter_runs').select('*').eq('actor_id',ctx.user.id).eq('photo_id',photo.id).eq('parameter_hash',hash).limit(1));let run=prior[0];
+  if(!run){await reserve(ctx);const out=await processParameterizedEdge(input.bytes,p,{reference:input.mode==='archived-original'?await baselineReference(ctx,photo,p,true):undefined}),root=`${ctx.user.id}/parameters/${hash}`;for(const [name,bytes] of Object.entries({transparent:out.cutout,white:out.white,mask:out.mask,analysis:out.analysis,boundary:out.boundary}))await edgePut(db,'swish-edge-experiments',root+'/'+name+'.png',bytes,'image/png');run=check(await db.from('swish_edge_parameter_runs').insert({actor_id:ctx.user.id,photo_id:photo.id,parameters:p,parameter_hash:hash,source_sha256:photo.source_sha256,artifact_root:root,metrics:{...out.metrics,inputMode:input.mode,processingInputHash:input.hash,baselineIdentical:out.baselineIdentical,outputHash:await edgeHash(out.cutout)}}).select('*').single());}
   const urls:any={original:await signedEdge(db,'swish-edge-originals',photo.original_path)};for(const name of ['transparent','white','mask','analysis','boundary'])urls[name]=await signedEdge(db,'swish-edge-experiments',run.artifact_root+'/'+name+'.png');return {run,urls};
  }
  if(route==='consent_sample'){

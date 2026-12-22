@@ -4,7 +4,7 @@ declare const EdgeRuntime: {waitUntil(work:Promise<unknown>):void} | undefined;
 import {authorizeEdge,edgeJson,edgeError,EdgeAccessError,readEdgeBody} from '../_shared/swishEdgeAuthorization.ts';
 // Reviewed local modules load inside the request boundary. A codec/core import failure
 // is a reported request error, not a boot failure that hides all admin diagnostics.
-const HANDLER_REVISION='edge-learning-v2-delivery-20261221';
+const HANDLER_REVISION='edge-learning-v2-review-copy-20261222';
 const uuid=/^[a-f0-9-]{36}$/i;
 function id(v:unknown){if(typeof v!=='string'||!uuid.test(v))throw new EdgeAccessError(400,'Valid internal reference required');return v;}
 function check(r:any,message:string){if(r.error)throw new Error(message);return r.data;}
@@ -15,7 +15,8 @@ Deno.serve(async req=>{
  if(req.method==='GET')return edgeJson({service:'swish-edge-evolution',handlerRevision:HANDLER_REVISION,liveness:true,engineVerified:false});
  if(req.method!=='POST')return edgeJson({error:'POST required'},405);
  try{
-  const ctx=await authorizeEdge(req,true),body=await readEdgeBody(req,96_000),db=ctx.admin;
+  const ctx=await authorizeEdge(req,true),body=await readEdgeBody(req,3_100_000),db=ctx.admin;
+  if(body.route!=='preview_parameters'&&JSON.stringify(body).length>96_000)throw new EdgeAccessError(413,'Request exceeds the normal operation limit');
   const learningRoutes=['continuous_learning','learning_worker','parameters','save_parameters','save_profile','preview_parameters','original_info','photo_trial_plan','photo_trial_decision','consent_sample','verify_mask','start_learning','cancel_learning','learning_step','suggestion_action'];
   if(learningRoutes.includes(body.route)){
    let module:typeof import('../_shared/swishEdgeLearningRoutes.ts');

@@ -40,7 +40,7 @@ export function EdgeAutomaticReview({p,enabled}:Props){
     update({reason:result.plan.reason,productionId:result.productionId,productionEnabled:result.productionEnabled,decision:previous,job:result.job});
     if(!result.plan.parameters){update({phase:'ready'});return;}
     update({phase:'Testing the automatic adjustment'});
-    const candidate=await previewEdgeParameters(photoId,result.plan.parameters);if(!alive())return;
+    const candidate=await previewEdgeParameters(photoId,result.plan.parameters,undefined,baseline.run.metrics?.processingInputHash);if(!alive())return;
     update({candidate,phase:'ready'});
    }catch(e){update({phase:'error',error:message(e)});}
   })();
@@ -106,6 +106,7 @@ export function EdgeAutomaticReview({p,enabled}:Props){
    <View style={s.face}><Text style={s.heading}>{liveMatches?'Current production baseline':'Frozen Quad baseline'}</Text><Image source={{uri:current.baseline.urls.white||current.baseline.urls.transparent}} style={s.photo} contentFit="contain"/></View>
    <View style={s.face}><Text style={s.heading}>Proposed correction</Text>{current.candidate?<Image source={{uri:current.candidate.urls.white||current.candidate.urls.transparent}} style={s.photo} contentFit="contain"/>:<View style={s.photo}><Text style={s.small}>{processing?'Testing…':'No correction proposed'}</Text></View>}</View>
   </View>:null}
+  {current?.baseline?.run.metrics?.inputMode==='bounded-copy'?<Text style={s.small}>High-resolution original retained; both previews use the same bounded review copy. Approval queues testing only.</Text>:null}
   {current?.reason?<Text style={s.body}>{current.reason}</Text>:null}
   {current?.candidate&&!changed?<Text style={s.body}>The trial did not change the rendered output. Keep the baseline.</Text>:null}
   {current?.candidate&&changed&&!safeCandidate?<Text style={s.error}>The trial did not pass source-mask verification. It cannot be approved.</Text>:null}

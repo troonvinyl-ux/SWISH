@@ -18,3 +18,6 @@ node --test scripts/test-numisedge-intelligence.mjs
 deno test --allow-env supabase/tests/numista_image_search.test.ts supabase/tests/numismatic_evidence.test.ts
 
 Photographic validation, actual OCR accuracy, white-balance references, connected database migration and end-to-end OnSpace deployment require the real environment. No claim of a 20-second full scan or trained model is made.
+
+## Large-phone-photo review
+The automatic Edge review uses the archived original directly only when the original fits the existing decoder. Otherwise, the client produces a JPEG derivative with a maximum 1440px edge, stores it as an immutable, owner/photo/hash-scoped experimental artefact, and uses the same verified copy for the baseline and candidate. Original evidence is never overwritten. Experimental copy approval can only queue a benchmark, never change production. Ground-truth source-coordinate masks and frozen promotion benchmarks still require supported archived originals; a high-resolution benchmark face that cannot be decoded is not counted as a pass.
