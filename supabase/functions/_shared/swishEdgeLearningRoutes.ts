@@ -1,6 +1,7 @@
 // Existing owner-only Evolution routes. Production never reads these parameter drafts.
 import {EDGE_PARAMETER_REGISTRY,validateEdgeParameters,isBaselineParameters} from './swishEdgeParameters.ts';
 import {processParameterizedEdge,evaluateGroundTruth,sourcePolygonMask,LEARNING_ENGINE_REVISION} from './swishEdgeLearningEngine.ts';
+import {planEdgePhotoTrial} from './swishEdgePhotoTrial.ts';
 import {recommendEdgeParameters} from './swishEdgeLearningEvidence.ts';
 import {edgeHash,decodeEdgeRaster,edgeBuildHashes,EDGE_SOURCE_REVISION} from './swishEdgeEngine.ts';
 import {edgeDownload,edgePut,signedEdge} from './swishEdgeStorage.ts';
@@ -33,7 +34,7 @@ async function saveProfile(ctx:any,parameters:Record<string,number>,name:string)
 async function reserve(ctx:any){const r=await ctx.admin.rpc('swish_edge_reserve',{p_user_id:ctx.user.id});if(r.error||r.data!==true)throw new EdgeAccessError(429,'Bounded experimental minute budget reached');}
 // Round-robin silhouette coverage within each immutable split; recently verified originals participate.
 function selectSamples(rows:any[],limit:number){const shapes=['irregular','hammered','clipped','polygonal','regular'],buckets=shapes.map(shape=>rows.filter(r=>r.silhouette===shape)),selected:any[]=[];for(let i=0;selected.length<limit&&buckets.some(b=>b.length>i);i++)for(const bucket of buckets)if(bucket[i]&&selected.length<limit)selected.push(bucket[i]);return selected;}
-async function startJob(ctx:any,profile:any,kind:string){
+async function startJob(ctx:any,profile:any,kind:string,comparison?:Record<string,number>){
  const db=ctx.admin,active=check(await db.from('swish_edge_learning_jobs').select('id').eq('actor_id',ctx.user.id).in('status',['queued','running']).limit(1));if(active.length)throw new EdgeAccessError(429,'Complete or cancel the current parameter job first');
  const recent=await db.from('swish_edge_learning_jobs').select('id',{count:'exact',head:true}).eq('actor_id',ctx.user.id).gte('created_at',new Date(Date.now()-86400000).toISOString());check(recent);if((recent.count??0)>=4)throw new EdgeAccessError(429,'Daily learning budget is four bounded jobs');
  let manifest:any[]=[];
@@ -51,6 +52,7 @@ async function startJob(ctx:any,profile:any,kind:string){
   manifest=[...training,...validation].map((r:any)=>({photoId:r.photo_id,split:r.split,silhouette:r.silhouette,maskPath:r.mask_path,maskHash:r.mask_sha256}));
  }
  const candidates:Record<string,number>[]=[profile.parameters];
+ if(comparison){if(kind!=='benchmark'||!isBaselineParameters(validateEdgeParameters(profile.parameters)))throw new EdgeAccessError(400,'A comparison requires the immutable baseline');candidates.push(validateEdgeParameters(comparison));}
  if(kind==='optimise'){
   const history=await db.from('swish_edge_learning_jobs').select('id',{count:'exact',head:true}).eq('actor_id',ctx.user.id).eq('kind','optimise');check(history);
   // Three controls per job, at most seven candidates. Rotate through the full registry,
@@ -59,14 +61,31 @@ async function startJob(ctx:any,profile:any,kind:string){
   for(let i=0;i<3;i++){const spec=specs[(offset+i)%specs.length];for(const sign of [-1,1]){const value=Number((profile.parameters[spec.key]+sign*spec.step).toFixed(6));if(value<spec.min||value>spec.max)continue;try{candidates.push(validateEdgeParameters({...profile.parameters,[spec.key]:value}));}catch{/* Invalid coupled arc setting is not a candidate. */}}}
  }
  const rejected=check(await db.from('swish_edge_parameter_suggestions').select('recommended_parameters').eq('actor_id',ctx.user.id).eq('status','rejected'));
- const accepted=candidates.filter((p,i)=>i===0||!rejected.some((r:any)=>canonical(r.recommended_parameters)===canonical(p)));
+ const accepted=comparison?candidates:candidates.filter((p,i)=>i===0||!rejected.some((r:any)=>canonical(r.recommended_parameters)===canonical(p)));
  const job=check(await db.from('swish_edge_learning_jobs').insert({actor_id:ctx.user.id,profile_id:profile.id,engine_revision:LEARNING_ENGINE_REVISION,kind,manifest,candidates:accepted}).select('*').single());
  await audit(ctx,'queue_parameter_'+kind,{jobId:job.id,samples:manifest.length,candidates:accepted.length});return job;
 }
 async function persistSuggestions(ctx:any,job:any){if(job.engine_revision!==LEARNING_ENGINE_REVISION)return;for(const recommendation of recommendEdgeParameters(job)){const existing=check(await ctx.admin.from('swish_edge_parameter_suggestions').select('id,recommended_parameters').eq('job_id',job.id));if(existing.some((r:any)=>canonical(r.recommended_parameters)===canonical(recommendation.recommendedParameters)))continue;const inserted=await ctx.admin.from('swish_edge_parameter_suggestions').insert({actor_id:ctx.user.id,job_id:job.id,current_parameters:recommendation.currentParameters,recommended_parameters:recommendation.recommendedParameters,evidence:recommendation.evidence});if(inserted.error&&inserted.error.code!=='23505')check(inserted);}}
+// Photo review accepts persisted owner-scoped run IDs, never client-supplied measurements.
+async function trialRun(ctx:any,photo:any,runId:unknown){
+ const r=check(await ctx.admin.from('swish_edge_parameter_runs').select('*').eq('id',uuid(runId)).eq('actor_id',ctx.user.id).eq('photo_id',photo.id).single());
+ if(r.source_sha256!==photo.source_sha256||r.metrics?.parameterRevision!==LEARNING_ENGINE_REVISION||r.metrics?.sourceUnchanged!==true||!r.artifact_root?.startsWith(ctx.user.id+'/parameters/')||!r.metrics?.checks||!['sourceUnchanged','foregroundPresent','transparencyPresent','closeCrop'].every(k=>r.metrics.checks[k]===true))throw new EdgeAccessError(409,'A current verified photo preview is required');
+ return r;
+}
+async function trialPlan(ctx:any,photo:any,baseline:any){
+ if(photo.user_id!==ctx.user.id)throw new EdgeAccessError(403,'Automatic photo trials require your own archived original');
+ if(!isBaselineParameters(validateEdgeParameters(baseline.parameters))||baseline.metrics?.baselineIdentical!==true)throw new EdgeAccessError(409,'A frozen baseline preview is required');
+ const cutout=await edgeDownload(ctx.admin,'swish-edge-experiments',baseline.artifact_root+'/transparent.png');
+ if(await edgeHash(cutout)!==baseline.metrics.outputHash)throw new EdgeAccessError(409,'Baseline output hash differs');
+ return planEdgePhotoTrial(decodeEdgeRaster(await sourceBytes(ctx,photo)),decodeEdgeRaster(cutout),baseline.metrics.sourceBounds);
+}
+async function trialDecision(ctx:any,photoId:string,baselineRunId:string){
+ const rows=check(await ctx.admin.from('swish_edge_events').select('action,after_state').eq('actor_id',ctx.user.id).in('action',['photo_trial_approved','photo_trial_rejected']).contains('after_state',{photoId,baselineRunId}).order('created_at',{ascending:false}).limit(1));
+ return rows[0]??null;
+}
 export async function handleEdgeLearning(ctx:any,body:Record<string,any>):Promise<any|null>{
  const db=ctx.admin,route=body.route;
- if(!['continuous_learning','learning_worker','parameters','save_parameters','save_profile','preview_parameters','original_info','consent_sample','verify_mask','start_learning','cancel_learning','learning_step','suggestion_action'].includes(route))return null;
+ if(!['continuous_learning','learning_worker','parameters','save_parameters','save_profile','preview_parameters','original_info','photo_trial_plan','photo_trial_decision','consent_sample','verify_mask','start_learning','cancel_learning','learning_step','suggestion_action'].includes(route))return null;
  if(ctx.isOwner!==true)throw new EdgeAccessError(403,'Trusted platform owner required');
  if(route==='parameters'){
   const [registry,profiles,draft,photos,samples,jobs,settings]=await Promise.all([db.from('swish_edge_parameter_registry').select('*').order('key'),db.from('swish_edge_parameter_profiles').select('*').eq('engine_revision',LEARNING_ENGINE_REVISION).order('created_at',{ascending:false}).limit(100),db.from('swish_edge_parameter_drafts').select('*').eq('actor_id',ctx.user.id).maybeSingle(),db.from('swish_edge_photos').select('*').order('created_at',{ascending:false}).limit(100),db.from('swish_edge_learning_samples').select('*'),db.from('swish_edge_learning_jobs').select('*').eq('actor_id',ctx.user.id).order('created_at',{ascending:false}).limit(10),db.from('swish_edge_learning_settings').select('*').eq('actor_id',ctx.user.id).maybeSingle()]);[registry,profiles,draft,photos,samples,jobs,settings].forEach(check);
@@ -77,6 +96,41 @@ export async function handleEdgeLearning(ctx:any,body:Record<string,any>):Promis
   return {registry:specs,profiles:profiles.data,draft:draft.data,photos:await Promise.all(photos.data.map(async(p:any)=>({...p,originalUrl:await signedEdge(db,'swish-edge-originals',p.original_path)}))),samples:samples.data,jobs:jobs.data,suggestions,baselineId,engineRevision:LEARNING_ENGINE_REVISION,settings:settings.data,workerRevision:'lab-worker-reference-v1'};
  }
  if(route==='original_info'){const photo=await photoForOwner(ctx,body.photoId),source=decodeEdgeRaster(await sourceBytes(ctx,photo));return {photoId:photo.id,width:source.width,height:source.height,sourceHash:photo.source_sha256};}
+ if(route==='photo_trial_plan'||route==='photo_trial_decision'){
+  const photo=await photoForOwner(ctx,body.photoId);
+  if(photo.user_id!==ctx.user.id)throw new EdgeAccessError(403,'Automatic photo trials require your own archived original');
+  const baseline=await trialRun(ctx,photo,body.baselineRunId),plan=await trialPlan(ctx,photo,baseline);
+  const previous=await trialDecision(ctx,photo.id,baseline.id);
+  const control=check(await db.from('swish_edge_control').select('enabled,production_id').eq('id',true).single());
+  if(route==='photo_trial_plan'){
+   const previousJob=previous?.after_state?.jobId?check(await db.from('swish_edge_learning_jobs').select('*').eq('id',previous.after_state.jobId).eq('actor_id',ctx.user.id).maybeSingle()):null;
+   return {plan,previous,job:previousJob,productionId:control.production_id,productionEnabled:control.enabled};
+  }
+  if(!['approve','reject'].includes(body.action))throw new EdgeAccessError(400,'Approve or reject required');
+  if(previous){
+   const priorAction=previous.action==='photo_trial_approved'?'approve':'reject';
+   if(priorAction!==body.action||previous.after_state?.candidateRunId!==body.candidateRunId)throw new EdgeAccessError(409,'This photo trial already received a different decision');
+   const job=previous.after_state?.jobId?check(await db.from('swish_edge_learning_jobs').select('*').eq('id',previous.after_state.jobId).eq('actor_id',ctx.user.id).maybeSingle()):null;
+   return {decision:priorAction,job};
+  }
+  const candidate=await trialRun(ctx,photo,body.candidateRunId);
+  if(!plan.parameters||canonical(validateEdgeParameters(candidate.parameters))!==canonical(plan.parameters)||candidate.metrics?.baselineIdentical!==false||candidate.metrics?.sourceMaskExact!==true)throw new EdgeAccessError(409,'Current photo-specific trial and verified candidate output required');
+  if(candidate.metrics.outputHash===baseline.metrics.outputHash)throw new EdgeAccessError(409,'Candidate did not change the image');
+  const artifact=await edgeDownload(db,'swish-edge-experiments',candidate.artifact_root+'/transparent.png');
+  if(await edgeHash(artifact)!==candidate.metrics.outputHash)throw new EdgeAccessError(409,'Candidate output hash differs');
+  const evidence={photoId:photo.id,baselineRunId:baseline.id,candidateRunId:candidate.id,parameters:plan.parameters,baselineOutputHash:baseline.metrics.outputHash,candidateOutputHash:candidate.metrics.outputHash};
+  if(body.action==='reject'){await audit(ctx,'photo_trial_rejected',evidence);return {decision:'reject',job:null};}
+  // A visual yes authorises a paired benchmark, not the global production engine.
+  // No arbitrary profile may bypass the frozen-version promotion contract.
+  if(control.production_id!=='quad-2.0.2-production')throw new EdgeAccessError(409,'The live version differs from this frozen baseline; benchmark the current live version first');
+  const fixtures=check(await db.from('swish_edge_fixtures').select('id').eq('required',true));
+  const ids=fixtures.map((f:any)=>f.id);const supplied=check(await db.from('swish_edge_fixture_images').select('fixture_id').in('fixture_id',ids));
+  if(ids.length!==16||new Set(supplied.map((f:any)=>f.fixture_id)).size!==16)throw new EdgeAccessError(409,'All sixteen benchmark originals must be attached before approval can queue the comparison');
+  const baseProfile=await profileForOwner(ctx,baselineId);
+  const job=await startJob(ctx,baseProfile,'benchmark',plan.parameters);
+  await audit(ctx,'photo_trial_approved',{...evidence,jobId:job.id});
+  return {decision:'approve',job};
+ }
  if(route==='save_parameters')return {draft:check(await db.rpc('swish_edge_save_parameter_draft',{p_actor:ctx.user.id,p_parameters:validateEdgeParameters(body.parameters),p_revision:body.revision??null}))};
  if(route==='save_profile'){if(typeof body.name!=='string'||!body.name.trim())throw new EdgeAccessError(400,'Profile name required');return {profile:await saveProfile(ctx,validateEdgeParameters(body.parameters),body.name)};}
  if(route==='preview_parameters'){
@@ -130,3 +184,4 @@ export async function handleEdgeLearning(ctx:any,body:Record<string,any>):Promis
 }
 // Bounded runtime work; the scheduled authenticated worker is the durable backstop.
 export async function continueEdgeLearning(ctx:any){try{await handleEdgeLearning(ctx,{route:'learning_worker'});}catch(e){console.error('[swish-edge-evolution] bounded learning worker paused',e instanceof EdgeAccessError?e.status:'processing');}}
+

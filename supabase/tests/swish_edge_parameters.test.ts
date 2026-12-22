@@ -30,3 +30,19 @@ Deno.test('severely pinched bow-tie cutout is flagged but a broad irregular coin
  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(x>8&&x<119&&Math.abs(y-64)<Math.abs(x-64)*.75+2)data[(y*w+x)*4+3]=255;
  assert(severelyPinchedAlpha(data,w,h));
 });
+
+import {planEdgePhotoTrial} from '../functions/_shared/swishEdgePhotoTrial.ts';
+Deno.test('automatic review picks chroma trial for colour-separated shadow; never adjusts a clean coin',()=>{
+ const w=200,h=200;function example(metal:number[],shadow:boolean){
+  const original={width:w,height:h,data:new Uint8ClampedArray(w*h*4)},cutout={width:w,height:h,data:new Uint8ClampedArray(w*h*4)},paper=[196,190,180];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const coin=Math.hypot(x-100,y-100)<60,halo=shadow&&!coin&&Math.hypot(x-92,y-105)<63,rgb=coin?metal:halo?paper.map(v=>Math.round(v*.53)):paper,i=(y*w+x)*4;original.data.set([...rgb,255],i);if(coin||halo)cutout.data.set([...rgb,255],i);}
+  return {original,cutout,bounds:{left:28,top:32,right:164,bottom:171}};
+ }
+ const warm=example([150,110,45],true),before=warm.original.data.slice(),trial=planEdgePhotoTrial(warm.original,warm.cutout,warm.bounds);
+ assertEquals(trial.parameters?.chromaWeight,2.3);assertEquals(trial.parameters?.searchIn,18);assertEquals(warm.original.data,before);
+ const clean=example([150,110,45],false);assertEquals(planEdgePhotoTrial(clean.original,clean.cutout,clean.bounds).parameters,null);
+ const silver=example([151,147,140],true),neutral=planEdgePhotoTrial(silver.original,silver.cutout,silver.bounds);
+ assertEquals(neutral.parameters?.chromaWeight,EDGE_PARAMETER_BASELINE.chromaWeight);assertEquals(neutral.parameters?.searchIn,15);
+ assertEquals(planEdgePhotoTrial(warm.original,warm.cutout,{...warm.bounds,left:0}).parameters,null);
+ assertEquals(EDGE_PARAMETER_BASELINE.searchIn,11);
+});

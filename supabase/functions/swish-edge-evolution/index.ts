@@ -16,7 +16,7 @@ Deno.serve(async req=>{
  if(req.method!=='POST')return edgeJson({error:'POST required'},405);
  try{
   const ctx=await authorizeEdge(req,true),body=await readEdgeBody(req,96_000),db=ctx.admin;
-  const learningRoutes=['continuous_learning','learning_worker','parameters','save_parameters','save_profile','preview_parameters','original_info','consent_sample','verify_mask','start_learning','cancel_learning','learning_step','suggestion_action'];
+  const learningRoutes=['continuous_learning','learning_worker','parameters','save_parameters','save_profile','preview_parameters','original_info','photo_trial_plan','photo_trial_decision','consent_sample','verify_mask','start_learning','cancel_learning','learning_step','suggestion_action'];
   if(learningRoutes.includes(body.route)){
    let module:typeof import('../_shared/swishEdgeLearningRoutes.ts');
    try{module=await import('../_shared/swishEdgeLearningRoutes.ts');}catch{throw new EdgeAccessError(503,'Experimental module could not load. Check the verified Edge deployment graph; production is unchanged.');}
@@ -121,4 +121,5 @@ Deno.serve(async req=>{
   throw new EdgeAccessError(400,'Unknown Evolution operation');
  }catch(error){console.error('[swish-edge-evolution] operation failed; production code unchanged');return edgeError(error);}
 });
+
 
