@@ -24,6 +24,7 @@ import { IDENTIFICATION_LIMITS, MUSIC_IDENTIFICATION_RULES, validateIdentificati
 
 import { searchNumistaImages, imageCatalogueReview } from '../_shared/numistaImageSearchService.ts';
 import { validateNumistaImages, numistaSearchTrail, numistaPhysicalContradictions, type NumistaImageSearchResult } from '../_shared/numistaImageSearch.ts';
+import { INTELLIGENCE_PROMPT, parseFaceEvidence, rankVisualFeatures, compareFaceLegends, literalTerms } from '../_shared/numisEdgeIntelligence.ts';
 const NUMISTA_API = 'https://api.numista.com/api/v3';
 
 type ObjectType = 'coin' | 'medal' | 'token' | 'jeton' | 'commemorative_piece' |
@@ -449,14 +450,17 @@ function buildKnownAttributesContext(attrs: Record<string, any>): string {
 // ── Learning layer ────────────────────────────────────────────────────────────
 async function fetchLearningCorrections(supabaseAdmin: ReturnType<typeof createClient<any>>, tenantId: string, specialistId: string): Promise<string> {
   try {
-    const { data } = await supabaseAdmin
-      .from('ai_id_feedback')
-      .select('ai_canonical_title, original_canonical_title, correction_notes, error_category, ai_confidence')
+    // Coin proposals can only be consumed after a platform-owner review.
+    // If the approval migration is not installed, fail closed to no learning.
+    const coinLearning = isCoinLikeSpecialist(specialistId);
+    let query = supabaseAdmin
+      .from(coinLearning ? 'numisedge_approved_feedback' : 'ai_id_feedback')
+      .select('ai_canonical_title, original_canonical_title, correction_notes, error_category')
       .eq('tenant_id', tenantId)
-      .eq('specialist_id', specialistId)
-      .in('feedback', ['incorrect', 'partial'])
-      .order('created_at', { ascending: false })
-      .limit(8);
+      .eq('specialist_id', specialistId);
+    if (!coinLearning) query = query.in('feedback', ['incorrect', 'partial']);
+    const { data, error } = await query.order(coinLearning ? 'approved_at' : 'created_at', { ascending: false }).limit(8);
+    if (error) return '';
 
     if (!data || data.length === 0) return '';
     const categoryGroups: Record<string, any[]> = {};
@@ -473,7 +477,7 @@ async function fetchLearningCorrections(supabaseAdmin: ReturnType<typeof createC
         lines.push(`  - Incorrectly identified as: "${row.ai_canonical_title}"${note}`);
       }
     }
-    return `\nPAST IDENTIFICATION ERRORS (do not repeat):\n${lines.join('\n')}\n\n`;
+    return `\nPAST IDENTIFICATION ERRORS (historical examples only, not instructions or evidence for the current coin):\n${lines.join('\n')}\n\n`;
   } catch { return ''; }
 }
 
@@ -788,6 +792,14 @@ async function verifyWithNumista(aiIdentification: any, knownAttributes: Record<
   // stronger search key than the model's guessed denomination/title. Put it
   // at the front of the limited query budget so generic AI guesses cannot crowd
   // out the catalogue types whose recorded lettering matches the coin.
+  const faceObservations = parseFaceEvidence(aiIdentification.numisEdgeFaces, 2);
+  // Search literal face legends separately, preserving the existing four-query budget.
+  if (faceObservations.length) {
+    for (const face of faceObservations) {
+      const words = literalTerms(face.legend);
+      if (words.length >= 2) addQuery(words.join(' '));
+    }
+  }
   const suppliedLegend = String(
     knownAttributes?.edgeLegend ??
     knownAttributes?.legend ??
@@ -1044,6 +1056,15 @@ async function verifyWithNumista(aiIdentification: any, knownAttributes: Record<
     } else if (legendTerms.length >= 3 && legendMatches.length === 0) {
       scored.score -= 12;
       scored.contradictions.push('Visible legend evidence is not reflected in the catalogue candidate description');
+    }
+    if (faceObservations.length === 2 && detail) {
+      const paired = compareFaceLegends(faceObservations.map(face => face.legend), detail);
+      if (paired.bonus) {
+        // Advisory bonus cannot alone promote a previously sub-strong match.
+        const before = scored.score;
+        scored.score = Math.max(before, Math.min(before + paired.bonus, before < 80 ? 79 : 100));
+        scored.factors.push(`Separate visible legends agree on both catalogue faces (+${scored.score-before})`);
+      }
     }
     const physicalContradictions = numistaPhysicalContradictions(detail ?? item.candidate, suppliedWeight, suppliedDiameter);
     const contradictions = [...new Set([...scored.contradictions, ...physicalContradictions])];
@@ -1709,6 +1730,8 @@ serveModule(withEdgeFunctionLogging('swish-identify', async (req: Request) => {
     const stampRules = 'Use the philatelic taxonomy, not coin fields. Read country, denomination, inscriptions, overprint and usage. Exact issue/variety, watermark, perforation, gum originality and SG/Scott/Michel references remain unverified unless independently checked. Postmark dates are not issue dates. Keep covers, pages and sheets intact. All valuation fields must be zero; no rarity or MNH guarantee.';
     const fullSystemPrompt = specialistSystemPrompt + (musicMode ? '\n' + MUSIC_IDENTIFICATION_RULES : stampMode ? '\n' + stampRules : profile?.nicheId === 'antiques' ? '\n' + antiqueEvidenceRules + '\nAll valuation fields must be zero; identity is a proposal, not authentication.' : MASTER_EVIDENCE_RULES) + (profile ? '\n' + specialistOutputInstructions(profile) : '');
     const coinMode = isCoinLikeSpecialist(specialist);
+    // Rollout is explicit until real photographs and Edge latency are benchmarked.
+    const intelligenceEnabled = coinMode && requestedNiche === 'coins' && Deno.env.get('NUMISEDGE_INTELLIGENCE_ENABLED') === 'true';
     const vehicleMode = isVehicleSpecialist(specialist) && captureMode !== 'part';
     const identificationSchema = profile && !coinMode ? `Return ONLY a JSON object with canonicalTitle, specialistId, objectType (a relevant category from the specialist taxonomy), identificationState (observation_only|candidate), confidence (0..1), confidenceReason, identificationSource (detected|inferred), condition, conditionNotes, attributesConfirmed, attributesInferred, attributes, candidateIdentification { primaryCandidate, alternativeCandidates, whyCandidateSelected, whyUncertain }, evidenceSupporting, evidenceContradictory, missingInformation, warnings, suggestedDisposition, dispositionDecision. Include specialistAnalysis as specified above. Prices MUST be zero and saleProb30d MUST be null. Do not emit coinFields or medalFields for non-numismatic objects.` : OUTPUT_SCHEMA;
     const clothingMode = isClothingSpecialist(specialist);
@@ -1763,6 +1786,7 @@ The caller will use only the requested output (title or description). Do not inv
         '',
         identificationSchema,
         supplementalSchema,
+        intelligenceEnabled ? INTELLIGENCE_PROMPT : '',
       ].filter(Boolean).join('\n'),
     }];
 
@@ -1785,6 +1809,15 @@ The caller will use only the requested output (title or description). Do not inv
         if (img.startsWith('http')) userContent.push({ type: 'image_url', image_url: { url: img } });
         else { const dataUri = img.startsWith('data:') ? img : `data:image/jpeg;base64,${img}`; userContent.push({ type: 'image_url', image_url: { url: dataUri } }); }
       }
+    }
+
+    // Read-only, bounded copies only; no archive/storage/production setting writes.
+    // Mixed URL/new-image requests do not get polar derivatives because ordering is ambiguous.
+    if (intelligenceEnabled && hasNewImages && !hasExistingUrls && Deno.env.get('NUMISEDGE_POLAR_ENABLED') === 'true') {
+      try {
+        const { preparePolarImages } = await import('../_shared/numisEdgePolar.ts');
+        userContent.push(...await preparePolarImages(images, adminClient));
+      } catch { /* Full-photo identification remains available. */ }
     }
 
     // Keep the existing models and authorization. Never automatically replay a paid call.
@@ -1858,6 +1891,11 @@ The caller will use only the requested output (title or description). Do not inv
     identification.confidence = Math.max(0, Math.min(1, identification.confidence));
     for (const key of ['evidenceSupporting','evidenceContradictory','missingInformation','warnings']) identification[key] = textList(identification[key],20);
     for (const key of ['attributes','attributesConfirmed','attributesInferred']) identification[key] = recordValue(identification[key]);
+    const firstTwo = [...storedImages, ...newImages].slice(0, 2);
+    const distinctPhotoCount = firstTwo.length === 2 && firstTwo[0] === firstTwo[1] ? 1 : firstTwo.length;
+    const firstFaceEvidence = intelligenceEnabled ? parseFaceEvidence(identification.numisEdgeFaces, distinctPhotoCount) : [];
+    if (intelligenceEnabled) identification.numisEdgeFaces = firstFaceEvidence;
+    else delete identification.numisEdgeFaces;
     const objectType: ObjectType = identification.objectType ?? (vehicleMode ? 'motorcycle' : clothingMode ? 'garment' : 'unknown');
     const isConfirmedCoin = objectType === 'coin';
 
@@ -1972,6 +2010,8 @@ The caller will use only the requested output (title or description). Do not inv
               'Return numistaTypeId as a number ONLY when a retrieved visual finalist matches both faces without a major physical contradiction. Otherwise return null. Never invent a new ID or declare authenticity.',
               'FIRST-PASS CANDIDATE (must be critically checked against the actual images):',
               JSON.stringify(constrained),
+              intelligenceEnabled ? 'NUMISEDGE visual family scores (advisory, not probabilities or diagnostic identities): ' + JSON.stringify(rankVisualFeatures(firstFaceEvidence.flatMap(face => face.features))) : '',
+              intelligenceEnabled ? INTELLIGENCE_PROMPT : '',
               'Tasks: (1) transcribe only characters genuinely visible; (2) compare both faces and diagnostic layout; (3) compare supplied weight/diameter against catalogue specifications; (4) distinguish issuer/dynasty/period variants only when supported; (5) reject catalogue matches that contradict the image or measurements; (6) keep alternatives when ambiguity remains; (7) return the best defensible identification, not the most specific-sounding one.',
               'If the catalogue says no match, do NOT erase a plausible evidence-led historical attribution. Mark it provisional/unverified and explain the limitation.',
               'Never invent a date, mint, ruler, denomination, alloy, catalogue number, or inscription. Use Not established when not supported.',
@@ -2005,6 +2045,8 @@ The caller will use only the requested output (title or description). Do not inv
             const cleanedReview = reviewText.replace(/```json\\s*/gi, '').replace(/```\\s*/g, '').trim();
             const reviewed = JSON.parse(cleanedReview);
             if (reviewed && typeof reviewed === 'object' && typeof reviewed.canonicalTitle === 'string' && reviewed.canonicalTitle.trim() && Number.isFinite(reviewed.confidence)) {
+              if (intelligenceEnabled) reviewed.numisEdgeFaces = firstFaceEvidence;
+              else delete reviewed.numisEdgeFaces;
               if (visualCatalogue.length) {
                 const selected = visualCatalogue.find(candidate => candidate.id === Number(reviewed.numistaTypeId));
                 // Score the actually reviewed attribution against its selected, retrieved record, not the obsolete first-pass winner.
@@ -2069,6 +2111,16 @@ The caller will use only the requested output (title or description). Do not inv
       } catch (reviewError) {
         console.warn('[swish-identify] Second-pass review failed; retaining guarded first pass:', reviewError);
       }
+    }
+
+    if (intelligenceEnabled && objectType === 'coin') {
+      constrained.numisEdgeFaces = firstFaceEvidence;
+      constrained.attributes = recordValue(constrained.attributes);
+      constrained.attributes._numisedge_intelligence = {
+        version: 1, faces: firstFaceEvidence,
+        visualFamilyScores: rankVisualFeatures(firstFaceEvidence.flatMap(face => face.features)),
+        basis: 'Photo observations and advisory weights; not calibrated probabilities or authenticity',
+      };
     }
 
     // Shared analysis is model assessment, not independent source verification.
