@@ -4,10 +4,12 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { getBrandArtwork, BRAND_NAMES } from '@/constants/brandArtwork';
 import { Colors, Radius, Typography, Spacing } from '@/constants/theme';
+import { NumisPathBrand } from './NumisPathBrand';
 interface BrandArtworkProps { nicheId: string; compact?: boolean }
 /** Uses supplied art as branding, with the baked-in button cropped out. Actions stay native. */
 export const BrandArtwork = memo(function BrandArtwork({ nicheId, compact = false }: BrandArtworkProps) {
   const source = getBrandArtwork(nicheId);
+  if (nicheId === 'coins') return <NumisPathBrand compact={compact}/>;
   if (!source) return null;
   return <View style={[s.frame, compact ? s.compact : null]} accessibilityLabel={BRAND_NAMES[nicheId]} accessibilityRole="image">
     <Image source={source} contentFit="cover" transition={200} style={s.image} accessible={false}/>

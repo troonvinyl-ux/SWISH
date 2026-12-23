@@ -3,7 +3,7 @@
   "products": {
     "coins": {
       "id": "coins",
-      "name": "Coin Flipper",
+      "name": "NumisPath",
       "slug": "swish-coin-flipper",
       "scheme": "coinflipper",
       "androidPackage": "com.swish.coinflipper",
