@@ -38,3 +38,11 @@ yarn-error.*
 *.tsbuildinfo
 
 app-example
+
+# Local secrets and isolated photographic proof generated files
+.env
+.env.*
+!.env.example
+/modules/numis-photo-proof/
+/photographic-proof/build-evidence/
+/photographic-proof/__pycache__/

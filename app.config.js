@@ -3,6 +3,8 @@ const { products: NICHE_BUILDS } = require('./niche-modules.json');
 const { prepareNicheRoutes } = require('./scripts/prepare-niche-routes');
 
 module.exports = ({ config }) => {
+  // Explicit, isolated native photo evaluation; production configuration unchanged.
+  if (process.env.SWISH_COIN_POC === '1') return require('./photographic-proof/expoConfig.cjs')(config);
   const selected = process.env['SWISH_NICHE'];
   const masterAdminBuild = process.env['SWISH_MASTER_ADMIN'] === '1';
   const testLabBuild = process.env['SWISH_TEST_LAB'] === '1';
