@@ -2097,6 +2097,12 @@ async function handleRequest(req: Request): Promise<Response> {
       if (!COIN_REFERENCE_PATTERN.test(sku)) {
         return jsonResponse({ success: false, error: 'Coin reference must use 2–12 letters, numbers or hyphens.' }, 422);
       }
+      const { data: reservation, error: reservationError } = await supabase.from('swish_coin_stock_refs').select('code').eq('tenant_id', tenantId).eq('capture_id', ownedItem.id).maybeSingle();
+      if (reservationError) return jsonResponse({ success: false, error: 'Stock reference verification unavailable. Nothing was sent to eBay.' }, 503);
+      if (reservation && reservation.code !== sku) return jsonResponse({ success: false, error: 'The packet stock reference is permanent.' }, 409);
+      const { data: reservedElsewhere, error: reservedError } = await supabase.from('swish_coin_stock_refs').select('capture_id').eq('tenant_id', tenantId).eq('code', sku).neq('capture_id', ownedItem.id).maybeSingle();
+      if (reservedError) return jsonResponse({ success: false, error: 'Stock reference verification unavailable. Nothing was sent to eBay.' }, 503);
+      if (reservedElsewhere) return jsonResponse({ success: false, error: 'Stock reference is already reserved for another coin.' }, 409);
       const [skuMatch, packMatch] = await Promise.all([
         supabase.from('items').select('id').eq('tenant_id', tenantId).eq('sku', sku).neq('id', ownedItem.id).limit(1),
         supabase.from('items').select('id').eq('tenant_id', tenantId).contains('attributes', { pack_code: sku }).neq('id', ownedItem.id).limit(1),
@@ -2728,6 +2734,12 @@ async function handleRequest(req: Request): Promise<Response> {
     }
   }
 
+  // A batch coin has a physical packet already labelled. Unlike legacy optional
+  // references, never publish it without the precise reserved SKU.
+  if (attrs._rapid_stock_reference === true) {
+    const { data: ref, error: refError } = await supabase.from('swish_coin_stock_refs').select('code').eq('tenant_id', tenantId).eq('capture_id', item.id).maybeSingle();
+    if (refError || !ref || publishSku !== ref.code || item.sku !== ref.code || attrs.pack_code !== ref.code) return jsonResponse({ success: false, error: 'Reserved packet SKU could not be verified. Nothing was submitted.', notSubmitted: true }, 409);
+  }
   const publishBinding = currentMemberEbayBinding();
   if (!publishBinding) return jsonResponse({ error: 'Verify the connected seller before publishing.' }, 403);
   const storeCategory = await resolveVerifiedStoreCategory(specialistId, creds);
