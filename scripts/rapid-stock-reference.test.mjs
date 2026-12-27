@@ -19,6 +19,10 @@ test('shared reservation, leading zeros, legacy collision, tenant isolation, per
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint);
  create table storage.objects(name text,bucket_id text);alter table storage.objects enable row level security;
  insert into items values('${d}','${tenant}','0001','coins','{}');`);
+ const preflight=readFileSync(new URL('./rapid-stock-reference-preflight.sql',import.meta.url),'utf8');
+ const preflightResults=await db.exec(preflight);
+ assert.ok(preflightResults.some(result=>result.rows.some(row=>row.required_schema_present===true)));
+ assert.ok(preflightResults.some(result=>result.rows.some(row=>Number(row.minimum_remaining_before_reservations)===9999)));
  await db.exec(readFileSync(new URL('../supabase/migrations/20261227234000_rapid_coin_stock_references.sql',import.meta.url),'utf8'));
  const reserve=async(id,code=null,t=tenant)=>(await db.query('select swish_reserve_coin_stock_ref($1,$2,$3) as code',[t,id,code])).rows[0].code;
  assert.equal(await reserve(a),'0002');assert.equal(await reserve(a),'0002');

@@ -11,3 +11,7 @@ The existing OnSpace Cloud is the only database. This change introduces a transa
 5. Verify order/dispatch screens, both channels, and existing eBay revision flow. Shop single rapid review supports the explicit shop option; approved bulk publishing remains eBay-only. Shop fulfilment remains in existing commerce admin and canonical shared orders. Public legacy evidence objects are not deleted or retroactively protected; audit/migrate separately if required.
 
 Local PostgreSQL-compatible fixture exercises migration, duplicate collision and authorization, permanent SKU and private bucket. It does not replace production RLS or real-device verification. Run scripts/rapid-stock-reference.test.mjs with PGLITE_MODULE set to the path of an isolated installation of @electric-sql/pglite/dist/index.js. Frontend suites and builds are separate. No OnSpace credits spent.
+
+## Deployment preflight
+
+Run `scripts/rapid-stock-reference-preflight.sql` using a trusted, verified existing OnSpace PostgreSQL connection. It is read-only and outputs aggregate legacy collisions and capacity, plus schema and installation status. Stop if the schema is missing, the installation is partial, the bucket is public, or legacy conflicts need review. Do not reapply the migration blindly: its policy creation is not idempotent. The existing eBay repair workflow is a different migration and must not be used to apply this one.
