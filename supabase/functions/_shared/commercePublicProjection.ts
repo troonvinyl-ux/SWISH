@@ -1,0 +1,13 @@
+import registry from './niche-modules.json' with {type:'json'};
+import { preferredListingPhotos } from './smartStudio.ts';
+import { inventorySaleContent } from './inventorySale.ts';
+/** Explicit buyer-facing facts only. Never serialize the complete attributes object, cost or private notes. */
+export function commercePublicProjection(row:Record<string,any>,nicheId:string){
+ const keysByNiche:Record<string,string[]>={coins:['country','denomination','date','year','ruler','monarch','metal','material','mint','numista_id','numista_number','numista_reference','catalogue_number'],fossils:['species','taxonomic_group','period','formation','locality','restoration'],antiques:['object_type','maker','period','material','marks','restoration'],bicycles:['brand','model','frame_size','wheel_size','groupset'],motocross:['manufacturer','model','model_year','engine_size','stroke_type','running_status'],trading_cards:['card_name','set','rarity','edition','grade'],tunes_flip:['artist','release_title','format','label','catalogue_number','year','discogs_release_id'],clothing:['brand','type','size','colour','material','era'],tech:['brand','model','specifications','tested'],collectibles:['brand','object_type','character','series','edition','completeness'],stamps:['country','issue_name','usage','gum','sg_number','perforation','format'],beauty:['brand','product_name','size','expiry'],surplus_flip:['brand','model','supplier_sku']};
+ if(!Object.hasOwn(registry.products,nicheId))throw new Error('Registered niche required');
+ const attributes:Record<string,string|number|null>={};
+ for(const key of keysByNiche[nicheId]??[]) {const value=row.attributes?.[key];if(typeof value==='string'||(typeof value==='number'&&Number.isFinite(value)))attributes[key]=typeof value==='string'?value.slice(0,500):value;}
+ for(const [key,value] of Object.entries({country:row.country_of_origin,denomination:row.denomination,date:row.year_made,ruler:row.ruler,material:row.material,manufacturer:row.manufacturer,weightGrams:row.weight_grams,diameterMm:row.diameter_mm,catalogueNumber:row.catalogue_number,period:row.period,mint:row.mint})){if(value!==undefined&&value!==null&&value!=='')attributes[key]=value as string|number;}
+ const copy=inventorySaleContent(row);const originals=Array.isArray(row.media)?row.media.filter((p:unknown)=>typeof p==='string'&&p.startsWith('https://')):[];
+ return {title:copy?.title??row.canonical_title,description:copy?.description??row.description??'',photos:preferredListingPhotos(originals,{...row.attributes,_photo_niche:nicheId}),originalPhotos:originals,condition:row.condition??'',conditionNotes:row.condition_notes??'',identificationSource:row.identification_source,identificationConfidence:row.identification_confidence,attributes};
+}

@@ -1,0 +1,7 @@
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.57.2';
+import { commercePublicProjection } from './commercePublicProjection.ts';
+/** Public projection is enriched only for IDs the database already approved for this niche/shop. */
+export async function commerceCatalogue(db:SupabaseClient,nicheId:string,shopId:string|null){const result=await db.rpc('swish_commerce_catalogue',{p_niche_id:nicheId,p_shop_id:shopId});if(result.error)throw new Error(result.error.message);const catalogue=result.data as {shops:any[];listings:any[]};if(!catalogue.listings.length)return catalogue;
+ const linked=await db.from('swish_commerce_listings').select('id,item_id,source_listing_id').in('id',catalogue.listings.map(p=>p.id));if(linked.error)throw new Error('Catalogue stock read failed');const itemIds=linked.data.map(p=>p.item_id);
+ const records=await db.from('items').select('id,canonical_title,description,attributes,media,condition,condition_notes,identification_source,identification_confidence,country_of_origin,denomination,year_made,ruler,material,manufacturer,weight_grams,diameter_mm,catalogue_number,period,mint').in('id',itemIds);if(records.error)throw new Error('Catalogue details unavailable');
+ return {...catalogue,listings:catalogue.listings.map(listing=>{const link=linked.data.find(p=>p.id===listing.id),row=records.data.find(p=>p.id===link?.item_id);return row&&!link?.source_listing_id?{...listing,item:commercePublicProjection(row,nicheId)}:listing;})};}

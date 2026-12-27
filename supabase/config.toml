@@ -1,0 +1,6 @@
+# Public shop/enquiry gateway verifies user JWT itself for every private action.
+[functions.swish-commerce]
+verify_jwt = false
+# Stripe authenticates with a raw-body webhook signature, never a user JWT.
+[functions.swish-commerce-webhook]
+verify_jwt = false
