@@ -344,8 +344,8 @@
         {
           "id": "S7-03",
           "title": "Verify web parity and production deployment",
-          "status": "IN PROGRESS",
-          "evidence": "PR #132 branded web run 41465024074 passed production exports for all ten niche variants; niche routing/config run 41465023802 passed. Actual hosted deployment, domain routing, authenticated web parity and production smoke tests remain outstanding."
+          "status": "BLOCKED",
+          "evidence": "PR #132 branded web run 41465024074 passed production exports for all ten niche variants; niche routing/config run 41465023802 passed. Actual hosted deployment, domain routing, authenticated web parity and production smoke tests remain outstanding. 2026-12-27: read-only current main audit found SWISH 66e0fc88 TypeScript/module failures (run 51177504481), NumisPath 64d70db7 build failure (51435440260), and SwishWeb-v2 a9d6f494 source-contract/build failures (51491256514, 51491256598). Source configuration matches the existing OnSpace origin, but source recovery and contract reconciliation are required before live parity can be accepted. No backend/device/deployment change or verification. See docs/production/SWISH_NUMISPATH_PARITY_AUDIT_20261227.md."
         },
         {
           "id": "S7-04",
@@ -638,6 +638,11 @@
     {
       "date": "2026-11-02",
       "change": "Rechecked stale PRs #142–#145 against current main and recorded completed 14-job main verification run 41537431800; live integration remains explicitly skipped."
+    },
+    {
+      "date": "2026-12-27",
+      "change": "Recorded cross-repository parity audit of SWISH 66e0fc8828d977f90c84e42b264d32bfef0d81bf, NumisPath 64d70db73bc822ca937a94dc6b082cd35eaa26a1 and SwishWeb-v2 a9d6f494272f87167354a4ea99064f3ea03e4aef; S7-03 BLOCKED by actual failed CI and missing source. Clarified current archived-first shared Edge contract. Documentation only; no backend or product-code changes.",
+      "report": "docs/production/SWISH_NUMISPATH_PARITY_AUDIT_20261227.md"
     }
   ],
   "sourcePromptPath": "docs/SWISH_MODULAR_PRODUCTION_MASTER_DIRECTIVE.md"

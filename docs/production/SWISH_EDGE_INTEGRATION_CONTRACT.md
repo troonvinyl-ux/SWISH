@@ -33,14 +33,14 @@ const {data,error}=await existingClient.functions.invoke('swish-edge-remove-back
 });
 ```
 
-No `versionId`, arbitrary source URL, module URL or engine override is accepted. `imageDataUrl` is limited to 4,000,000 characters; the built-in client limits its copies to 3,000,000 characters. Original bucket limit is 20 MB. The server independently downloads the caller-owned original and calculates raw-file SHA-256. Client content keys use the existing SHA-256-of-base64 naming convention; these are explicitly different hashes.
+No `versionId`, arbitrary source URL, module URL or engine override is accepted. `imageDataUrl` is limited to 4,000,000 characters; the built-in client limits its copies to 3,000,000 characters. Original bucket limit is 20 MB. The server independently downloads the caller-owned original and calculates raw-file SHA-256. The native client uses the existing SHA-256-of-base64 naming convention; NumisPath uses a raw-file SHA-256 content key. The archive filename is not a substitute for the server's independently verified raw-file source hash.
 
-The frozen core samples the **decoded processing copy**, not the untouched high-resolution compressed JPEG bytes. An image copy is not pixel-for-pixel equivalent to the original sensor photograph. No synthetic coin detail or colour enhancement is introduced by the new core. The private original remains evidence.
+**Current archived-first input contract (source inspected 27 December 2026):** the server prefers the archived original bytes when `canUseArchivedOriginal` in `swishEdgeInput.ts` accepts the supported 8-bit JPEG/PNG, dimensions and orientation (64px minimum each dimension; at most 3 MP). Otherwise it uses the orientation-normalized bounded processing copy. The original remains immutable in either case. The actual decoded input is identified by `inputMode: 'archived-original' | 'bounded-copy'` and its raw `processingInputHash`; when archived-original is selected, this hash must equal `sourceHash`. A bounded copy is not pixel-for-pixel equivalent to the original sensor photograph. No synthetic coin detail or colour enhancement is introduced by the new core.
 
 Ready response contains:
 
 - `version: 'backgrounderase-3.0.0'`: retained historical StudioResult envelope, NOT a claim that the BackgroundErase provider ran.
-- `engineVersion`, `runId`, `sourceHash`, `cacheKey`, `originalPath`.
+- `engineVersion`, `engineBuildHash`, `runId`, `sourceHash`, `processingInputHash`, `inputMode`, `cacheKey`, `originalPath`.
 - `transparentUri` / `variants.transparentPng`: genuine closely cropped transparent output from the frozen core.
 - `enhancedUri` / `variants.whitePng`: white 1200px presentation, original-colour nearest-pixel sampling.
 - `maskUri`, `variants.jpeg`.
@@ -48,7 +48,7 @@ Ready response contains:
 - `quality.checks.sourceUnchanged`, `foregroundPresent`, `transparencyPresent`, `closeCrop`.
 - `status: 'ready' | 'review'`, `approved:false`, warnings. Automated quality checks are not numismatic accuracy certification.
 
-Accept only a ready, validated response. On codec, storage, segmentation, unavailable deployment or review failure, use the existing `swish-coin-image-enhance` route with an explicit rollback warning. On 401/402/403/429, stop and surface the access/quota error; never route around a denial. Failure can consume the reserved photography allowance. Do not cache a legacy rollback result under an active Pixel Hoover engine version.
+Accept only a ready, validated response. The current SWISH automatic coin path (`services/sharedImagePreparationService.ts`) and NumisPath (`src/lib/sharedEdgeCoin.ts`) retain the original on codec, storage, segmentation, unavailable deployment or review failure; **do not automatically invoke the legacy enhancer**. The legacy route remains for supported explicit manual/nonautomatic photographic operations, not a competing automatic coin engine. On 401/402/403/429, stop and surface the access/quota error; never route around a denial. Failure can consume the reserved photography allowance. Do not cache a legacy/manual result under an active Pixel Hoover engine version. See [27 December integration and parity audit](SWISH_NUMISPATH_PARITY_AUDIT_20261227.md) for observed source and failed release checks.
 
 ## Paired faces
 
