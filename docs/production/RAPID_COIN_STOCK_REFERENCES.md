@@ -1,0 +1,17 @@
+# Shared Quick Batch Listing — deployment gate, 2026-12-27
+
+The existing OnSpace Cloud is the only database. This change introduces a transactional stock-code reservation and a private evidence bucket on that database, not a new backend. Code uniqueness is tenant-wide across existing inventory niches, four ASCII digits, stored as text (including leading zeros). Reserved codes are immutable after packet capture / item save. An abandoned reservation is not automatically recycled. No production changes or live AI/eBay requests were made.
+
+## Release sequence
+
+1. Review existing four-digit SKU / pack_code duplicates and remaining code space. Do not rename existing items or recycle sold packet codes. Apply 20261227234000_rapid_coin_stock_references.sql to the existing OnSpace database only after approval.
+2. Verify existing swish_can_access_niche, service role table access, storage RLS and the private bucket. Test parallel reservations in two authenticated browser sessions and deny cross-tenant reads. Deploy swish-ebay-list after the migration (its revised SKU and publication gates depend on the new table).
+3. Publish SWISH Web V2 and NumisPath from the reviewed commits. On NumisPath Home, Quick batch listing opens the existing seller document at /seller.html#/rapid/coins; ordinary gallery batch remains unchanged. Authentication and existing selling entitlement are required.
+4. Real-device acceptance: capture front then back, write displayed SKU (manual override before packet), capture packet, optional separate precision label, Done/next. Reload mid-batch and check same SKU, capture 2+ coins across both sites, confirm codes never duplicate. Originals remain in local IndexedDB until processed; an offline/new code cannot be invented. Check no packet/precision URL is in public media or eBay/Shop payload. Check packet OCR, NumisEdge production proof, calibration (verify printed rulers first), item SKU/pack_code, draft, eBay custom label after a seller-approved test, linked shop offer and shared order SKU; do not charge or publish without permission.
+5. Verify order/dispatch screens, both channels, and existing eBay revision flow. Shop single rapid review supports the explicit shop option; approved bulk publishing remains eBay-only. Shop fulfilment remains in existing commerce admin and canonical shared orders. Public legacy evidence objects are not deleted or retroactively protected; audit/migrate separately if required.
+
+Local PostgreSQL-compatible fixture exercises migration, duplicate collision and authorization, permanent SKU and private bucket. It does not replace production RLS or real-device verification. Run scripts/rapid-stock-reference.test.mjs with PGLITE_MODULE set to the path of an isolated installation of @electric-sql/pglite/dist/index.js. Frontend suites and builds are separate. No OnSpace credits spent.
+
+## Deployment preflight
+
+Run `scripts/rapid-stock-reference-preflight.sql` using a trusted, verified existing OnSpace PostgreSQL connection. It is read-only and outputs aggregate legacy collisions and capacity, plus schema and installation status. Stop if the schema is missing, the installation is partial, the bucket is public, or legacy conflicts need review. Do not reapply the migration blindly: its policy creation is not idempotent. The existing eBay repair workflow is a different migration and must not be used to apply this one.
