@@ -5,9 +5,8 @@ import {detectCoinFence,cutoutFromFence} from './phq_evolution_2_0_2_baseline__s
 import {withEdgeParameters} from './swishEdgeParameterScope.ts';
 import {EDGE_PARAMETER_BASELINE,validateEdgeParameters} from './swishEdgeParameters.ts';
 
-export function runAdaptiveTrial(source:AppearanceRaster){
- const proposal=proposeAdaptiveProfile(source);
- if(proposal.profile==='review')return {proposal,output:null};
+export function runAdaptiveTrial(source:AppearanceRaster,proposal=proposeAdaptiveProfile(source)){
+ if(proposal.blockReason)return {proposal,output:null};
  if(proposal.profile==='baseline'){
   const output=prepareHooverRaster(source.data,source.width,source.height);
   if(!output.ok)throw new Error(output.reason);

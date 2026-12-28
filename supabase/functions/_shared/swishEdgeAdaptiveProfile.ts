@@ -33,13 +33,18 @@ export function proposeAdaptiveProfile(input:AppearanceRaster){
  const [rg,gb]=chroma(centre);
  const appearance=rg>18&&gb>7?'warm copper/bronze-like':rg< -9&&gb>8?'green patina-like':Math.abs(rg)<12&&Math.abs(gb)<12?'neutral silver/grey-like':'mixed/uncertain';
  const diagnostics={appearance,centreL,backgroundL,ringL,chromaSeparation,lumaSeparation,backgroundSpread,shadowContrast,darkerSectors:darker};
- const answer=(profile:AdaptiveProfile,reason:string)=>({profile,reason,diagnostics,parameters:profile==='baseline'||profile==='review'?{}:{blurRadius:0},forceRadial:profile==='warm-metal-shadow'||profile==='chromatic-separation'});
- if(inner.length<25||border.length<25||sectorL.length<10)return answer('review','Insufficient original-image evidence');
+ // Review is a confidence/approval state, not a detector selection. Only
+ // missing sampling evidence intentionally blocks a run. A suspected support
+ // is not confirmed geometry; allow an unapproved, uncropped radial preview.
+ const answer=(profile:AdaptiveProfile,reason:string,blockReason?:string)=>({profile,reason,diagnostics,
+  parameters:profile==='baseline'||profile==='review'?{}:{blurRadius:0},
+  forceRadial:profile!=='baseline'&&!blockReason,blockReason});
+ if(inner.length<25||border.length<25||sectorL.length<10)return answer('review','Insufficient original-image evidence','Insufficient original-image evidence');
  // An all-around dark ring within a bright frame can be a precision label or support.
  // No unverified crop or circle; use a separately validated four-corner measurement route.
- if(backgroundL-ringL>52&&darker>=10&&backgroundSpread<20)return answer('review','Possible label/support or oversized object; confirm geometry before processing');
- if(backgroundSpread>18)return answer('review','Textured or multicoloured background; compare exterior evidence before accepting a mask');
- if(chromaSeparation<15&&lumaSeparation<20)return answer('review','Weak separation; retake on contrasting background or review manually');
+ if(backgroundL-ringL>52&&darker>=10&&backgroundSpread<20)return answer('review','Possible label/support or oversized object; uncropped preview only, confirm geometry before accepting a mask');
+ if(backgroundSpread>18)return answer('review','Textured or multicoloured background; generate a conservative radial preview for manual review');
+ if(chromaSeparation<15&&lumaSeparation<20)return answer('review','Weak separation; attempt conservative radial preview, retake on contrasting background if unreliable');
  if(appearance==='warm copper/bronze-like'&&darker>0&&darker<10&&shadowContrast>24&&chromaSeparation>=20)return answer('warm-metal-shadow','Local shadow plus warm-metal colour separation; trial sharper radial edge');
  if(appearance==='warm copper/bronze-like'&&chromaSeparation>=30&&lumaSeparation<=36)return answer('chromatic-separation','Strong colour separation with similar brightness; trial unblurred Lab edge');
  return answer('baseline','Neutral, ambiguous or high-contrast subject; retain reviewed conditional detector');

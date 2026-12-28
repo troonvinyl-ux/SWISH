@@ -17,6 +17,7 @@ const configs=[
  {name:'copper-light',bg:[235,233,232],metal:[174,93,54]},
  {name:'silver-dark-texture',bg:[49,48,48],metal:[185,184,181],texture:true,irregular:true},
  {name:'bronze-green-patina',bg:[146,134,120],metal:[94,140,98],irregular:true},
+ {name:'mixed-textured',bg:[135,133,131],metal:[90,111,119],texture:true,irregular:true},
  {name:'weak-dark-patina',bg:[48,45,42],metal:[51,47,40],irregular:true},
  {name:'copper-warm-background',bg:[147,114,93],metal:[161,102,62],irregular:true},
  {name:'silver-bright',bg:[225,224,222],metal:[164,164,166]}
@@ -60,18 +61,20 @@ for(const cfg of configs){
  const source=fixture(cfg),before=hash(source.data),proposal=proposeAdaptiveProfile(source);
  let baseline,candidate;
  try{baseline=score(production(source),source.truth);}catch(e){if(e.code==='ERR_ASSERTION')throw e;baseline={error:e.message};}
- if(proposal.profile==='review')candidate={review:proposal.reason};
+ if(proposal.blockReason)candidate={review:proposal.blockReason};
  else try{const trial=runAdaptiveTrial(source);assert.equal(trial.proposal.profile,proposal.profile);assert.ok(trial.output);candidate=score(projected(source,trial.output),source.truth);}catch(e){if(e.code==='ERR_ASSERTION')throw e;candidate={error:e.message};}
  assert.equal(hash(source.data),before,'source raster mutated');
  rows.push({fixture:cfg.name,profile:proposal.profile,appearance:proposal.diagnostics.appearance,baseIoU:baseline.iou,trialIoU:candidate.iou,baseLoss:baseline.lost,trialLoss:candidate.lost,baseBg:baseline.retained,trialBg:candidate.retained,review:candidate.review??candidate.error??''});
 }
 console.table(rows);
 assert.equal(rows.length,configs.length);
-for(const name of ['calibrated-label','silver-dark-texture','weak-dark-patina']){assert.equal(rows.find(r=>r.fixture===name).profile,'review');assert.equal(runAdaptiveTrial(fixture(configs.find(c=>c.name===name))).output,null);}
+for(const name of ['calibrated-label','silver-dark-texture','mixed-textured','weak-dark-patina'])assert.equal(rows.find(r=>r.fixture===name).profile,'review');
+assert.ok(runAdaptiveTrial(fixture(configs.find(c=>c.name==='calibrated-label'))).output,'Support suspicion must not silently suppress detection');
+for(const name of ['silver-dark-texture','mixed-textured','weak-dark-patina'])assert.ok(runAdaptiveTrial(fixture(configs.find(c=>c.name===name))).output,'Review must attempt radial detection');
 assert.equal(rows.find(r=>r.fixture==='irregular-grey').profile,'baseline');
 assert.equal(rows.find(r=>r.fixture==='bronze-shadow').profile,'warm-metal-shadow');
 assert.equal(rows.find(r=>r.fixture==='near-luminance-colour').profile,'chromatic-separation');
-for(const r of rows.filter(r=>r.trialIoU!==undefined&&r.profile!=='baseline')){
+for(const r of rows.filter(r=>r.trialIoU!==undefined&&r.profile!=='baseline'&&r.profile!=='review')){
  assert.ok(r.trialIoU>=r.baseIoU,'Synthetic selected trial regressed IoU: '+r.fixture);
  assert.ok(r.trialLoss<=Math.max(.25,r.baseLoss),'Synthetic selected trial removed extra genuine pixels: '+r.fixture);
 }
@@ -83,12 +86,25 @@ for(const cfg of configs){
  const source=fixture(cfg),before=hash(source.data),result=compareAdaptivePhoto(source);
  assert.equal(result.proposal.profile,proposeAdaptiveProfile(source).profile);
  assert.equal(hash(source.data),before);
- if(result.proposal.profile==='review'){assert.equal(result.adaptive.status,'review');assert.equal(result.adaptive.image,null);}
- if(result.proposal.profile==='baseline'){assert.equal(result.adaptive.status,result.baseline.status);assert.equal(result.adaptive.image,result.baseline.image);}
+ if(result.proposal.blockReason){assert.equal(result.adaptive.status,'review');assert.equal(result.adaptive.image,null);assert.equal(result.adaptive.method,'blocked');}
+ else if(result.proposal.profile==='review'){
+  assert.equal(result.adaptive.method,'radial');
+  assert.notEqual(result.adaptive.status,'ready');
+  if(['silver-dark-texture','mixed-textured'].includes(cfg.name)){assert.equal(result.adaptive.status,'review');assert.ok(result.adaptive.image,cfg.name+' must return a preview');}
+  if(['weak-dark-patina','calibrated-label'].includes(cfg.name)){assert.equal(result.adaptive.status,'failed');assert.equal(result.adaptive.image,null);}
+  if(result.adaptive.image)assert.equal(result.adaptive.rgbVerified,true);
+  else assert.ok(result.adaptive.reason);
+  console.log(cfg.name,result.adaptive.status,result.adaptive.reason,Boolean(result.adaptive.image));
+ }
+ if(result.proposal.profile==='baseline'){assert.equal(result.adaptive.status,result.baseline.status);assert.equal(result.adaptive.image,result.baseline.image);assert.equal(result.adaptive.method,'frozen-reference');}
  if(['bronze-shadow','near-luminance-colour','copper-warm-background'].includes(cfg.name)){
   assert.equal(result.baseline.status,'ready',cfg.name);
   assert.equal(result.adaptive.status,'ready',cfg.name+': '+result.adaptive.reason);
   assert.equal(result.adaptive.rgbVerified,true,cfg.name);
  }
 }
+const insufficient=fixture(configs[0]);insufficient.data.fill(0);
+const blocked=compareAdaptivePhoto(insufficient);
+assert.equal(blocked.adaptive.method,'blocked');assert.equal(blocked.adaptive.image,null);
+assert.equal(blocked.adaptive.status,'review');assert.ok(blocked.adaptive.reason);
 console.log('Admin adaptive comparison checks passed (synthetic only).');

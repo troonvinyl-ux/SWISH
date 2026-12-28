@@ -73,7 +73,7 @@ export async function handleAdaptiveLab(ctx:any,body:Record<string,any>){
    await edgePut(db,'swish-edge-experiments',path,png,'image/png');
    return {...metrics,path,sha256:await edgeHash(png)};
   };
-  const baseline=await persist('production',comparison.baseline),adaptive=comparison.proposal.profile==='baseline'&&comparison.adaptive.status==='ready'?{...baseline,ms:comparison.adaptive.ms,reusedBaseline:true}:await persist('adaptive',comparison.adaptive);
+  const baseline=await persist('production',comparison.baseline),adaptive=comparison.proposal.profile==='baseline'&&comparison.adaptive.status==='ready'?{...baseline,ms:comparison.adaptive.ms,method:comparison.adaptive.method,reusedBaseline:true}:await persist('adaptive',comparison.adaptive);
   data={...data,proposal:comparison.proposal,baseline,adaptive,sourceWidth:source.width,sourceHeight:source.height,sourceUnchanged:true,status:baseline.status==='ready'&&adaptive.status==='ready'?'ready':adaptive.status==='review'?'review':'failed'};
  }catch(e){data.reason=e instanceof Error?e.message:'Adaptive processing failed';}
  data.durationMs=Math.round(performance.now()-started);

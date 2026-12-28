@@ -1,4 +1,4 @@
-import {encode as pngEncode} from 'npm:fast-png@6.2.0';
+import {encode as pngEncode,decode as pngDecode} from 'npm:fast-png@6.2.0';
 import {handleAdaptiveLab} from '../functions/_shared/swishEdgeAdaptiveRoutes.ts';
 import {edgeHash} from '../functions/_shared/swishEdgeEngine.ts';
 const assert=(ok:unknown,message:string)=>{if(!ok)throw new Error(message);};
@@ -34,5 +34,27 @@ Deno.test('owner-only adaptive route: archived bytes, paired evidence, stale rev
  await handleAdaptiveLab(ctx,{route:'adaptive_review',fixtureId,attachmentId,runId,verdict:'approve',confirmRim:true,notes:'Visual only'});
  assert(((await handleAdaptiveLab(ctx,{route:'adaptive_detail',fixtureId})) as any).review==='approve','Review did not persist');
  attachment={...attachment,id:'attachment-2'};assert(!((await handleAdaptiveLab(ctx,{route:'adaptive_detail',fixtureId})) as any).run,'Old attachment evidence was reused');
+ // Mixed/uncertain textured originals must execute the radial path, persist a
+ // distinct transparent PNG and remain unapprovable while classification is review.
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const dx=x-120,dy=y-120,angle=Math.atan2(dy,dx),radius=65*(1+.09*Math.sin(5*angle)+.055*Math.cos(9*angle));
+  const coin=Math.hypot(dx,dy)<=radius,rgb=coin?[90,111,119]:[135,133,131];
+  const noise=coin?Math.round(7*Math.sin(x*.61)*Math.cos(y*.39)):Math.round(35*Math.sin(x*.4+y*.2));
+  const i=(y*width+x)*4;for(let c=0;c<3;c++)data[i+c]=rgb[c]+noise;data[i+3]=255;
+ }
+ const mixed=pngEncode({width,height,data,channels:4,depth:8}),mixedHash=await edgeHash(mixed);
+ files.set('swish-edge-originals/mixed.png',mixed);
+ photo={...photo,source_sha256:mixedHash,original_path:'mixed.png'};
+ attachment={...attachment,id:'attachment-3',photo};
+ const mixedRun:any=await handleAdaptiveLab(ctx,{route:'adaptive_run',fixtureId,attachmentId:attachment.id});
+ assert(mixedRun.slot.run.status==='review','Mixed preview must require review');
+ const mixedDetail:any=await handleAdaptiveLab(ctx,{route:'adaptive_detail',fixtureId}),r=mixedDetail.result;
+ assert(r.adaptiveUrl&&r.adaptive.path!==r.baseline.path&&r.adaptive.method==='radial'&&r.adaptive.rgbVerified,'Missing separately generated radial evidence');
+ const stored=files.get('swish-edge-experiments/'+r.adaptive.path)!;
+ assert(await edgeHash(stored)===r.adaptive.sha256,'Stored PNG hash mismatch');
+ const decoded=pngDecode(stored),alpha=Array.from(decoded.data).filter((_,i)=>i%4===3);
+ assert(decoded.channels===4&&alpha.includes(0)&&alpha.includes(255),'Expected actual transparent RGBA PNG');
+ assert(await edgeHash(files.get('swish-edge-originals/mixed.png')!)===mixedHash,'Mixed original changed');
+ await rejects(()=>handleAdaptiveLab(ctx,{route:'adaptive_review',fixtureId,attachmentId:attachment.id,runId:mixedRun.slot.run.id,verdict:'approve',confirmRim:true}),409);
  assert(writes.every(t=>t==='swish_edge_events'),'Production database write occurred');
 });
