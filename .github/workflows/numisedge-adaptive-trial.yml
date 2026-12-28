@@ -1,0 +1,25 @@
+name: NumisEdge adaptive profile offline trial
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/numisedge/**'
+      - 'scripts/benchmark-numisedge-adaptive.mjs'
+      - '.github/workflows/numisedge-adaptive-trial.yml'
+  pull_request:
+    paths:
+      - 'scripts/numisedge/**'
+      - 'scripts/benchmark-numisedge-adaptive.mjs'
+      - '.github/workflows/numisedge-adaptive-trial.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/benchmark-numisedge-adaptive.mjs
