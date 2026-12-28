@@ -15,6 +15,8 @@ on:
       - 'supabase/migrations/*_swish_edge_*.sql'
       - 'supabase/tests/swish_edge_*'
       - 'scripts/*swish-edge*.mjs'
+      - 'scripts/benchmark-numisedge-rim.mjs'
+      - 'scripts/numisedge-review-contract.test.mjs'
       - '.github/workflows/swish-edge-evolution.yml'
   workflow_dispatch:
     inputs:
@@ -43,6 +45,10 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Offline detector comparison and diagnostic review regression
+        run: |
+          node scripts/benchmark-numisedge-rim.mjs
+          node --test scripts/numisedge-review-contract.test.mjs
       - name: Checksum verification and isolated baseline graph tests
         run: node --test scripts/swish-edge-build.test.mjs
       - uses: pnpm/action-setup@v4
