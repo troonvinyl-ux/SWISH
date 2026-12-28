@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {proposeAdaptiveProfile} from './numisedge/adaptiveProfile.ts';
 import {runAdaptiveTrial} from './numisedge/adaptiveTrial.ts';
+import {compareAdaptivePhoto} from '../supabase/functions/_shared/swishEdgeAdaptiveComparison.ts';
 import {createHash} from 'node:crypto';
 import {prepareHooverRaster} from '../supabase/functions/_shared/phq_quad_2_0_2_production__src_lib_pixelhoover_studio.ts';
 
@@ -75,3 +76,19 @@ for(const r of rows.filter(r=>r.trialIoU!==undefined&&r.profile!=='baseline')){
  assert.ok(r.trialLoss<=Math.max(.25,r.baseLoss),'Synthetic selected trial removed extra genuine pixels: '+r.fixture);
 }
 console.log('Synthetic candidate regression checks passed; real-photo acceptance and promotion remain separate.');
+
+// The admin preview runs the same candidate, reuses the frozen cutout for baseline
+// profiles, and performs additional original-coordinate RGB checks on radial outputs.
+for(const cfg of configs){
+ const source=fixture(cfg),before=hash(source.data),result=compareAdaptivePhoto(source);
+ assert.equal(result.proposal.profile,proposeAdaptiveProfile(source).profile);
+ assert.equal(hash(source.data),before);
+ if(result.proposal.profile==='review'){assert.equal(result.adaptive.status,'review');assert.equal(result.adaptive.image,null);}
+ if(result.proposal.profile==='baseline'){assert.equal(result.adaptive.status,result.baseline.status);assert.equal(result.adaptive.image,result.baseline.image);}
+ if(['bronze-shadow','near-luminance-colour','copper-warm-background'].includes(cfg.name)){
+  assert.equal(result.baseline.status,'ready',cfg.name);
+  assert.equal(result.adaptive.status,'ready',cfg.name+': '+result.adaptive.reason);
+  assert.equal(result.adaptive.rgbVerified,true,cfg.name);
+ }
+}
+console.log('Admin adaptive comparison checks passed (synthetic only).');

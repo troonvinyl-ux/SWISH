@@ -4,7 +4,7 @@ declare const EdgeRuntime: {waitUntil(work:Promise<unknown>):void} | undefined;
 import {authorizeEdge,edgeJson,edgeError,EdgeAccessError,readEdgeBody} from '../_shared/swishEdgeAuthorization.ts';
 // Reviewed local modules load inside the request boundary. A codec/core import failure
 // is a reported request error, not a boot failure that hides all admin diagnostics.
-const HANDLER_REVISION='edge-learning-v2-review-copy-20261222';
+const HANDLER_REVISION='edge-learning-v2-adaptive-lab-20261228';
 const uuid=/^[a-f0-9-]{36}$/i;
 function id(v:unknown){if(typeof v!=='string'||!uuid.test(v))throw new EdgeAccessError(400,'Valid internal reference required');return v;}
 function check(r:any,message:string){if(r.error)throw new Error(message);return r.data;}
@@ -17,6 +17,10 @@ Deno.serve(async req=>{
  try{
   const ctx=await authorizeEdge(req,true),body=await readEdgeBody(req,3_100_000),db=ctx.admin;
   if(body.route!=='preview_parameters'&&JSON.stringify(body).length>96_000)throw new EdgeAccessError(413,'Request exceeds the normal operation limit');
+  if(['adaptive_overview','adaptive_detail','adaptive_run','adaptive_review'].includes(body.route)){
+   const {handleAdaptiveLab}=await import('../_shared/swishEdgeAdaptiveRoutes.ts');
+   return edgeJson(await handleAdaptiveLab(ctx,body));
+  }
   const learningRoutes=['continuous_learning','learning_worker','parameters','save_parameters','save_profile','preview_parameters','original_info','photo_trial_plan','photo_trial_decision','consent_sample','verify_mask','start_learning','cancel_learning','learning_step','suggestion_action'];
   if(learningRoutes.includes(body.route)){
    let module:typeof import('../_shared/swishEdgeLearningRoutes.ts');
@@ -122,5 +126,6 @@ Deno.serve(async req=>{
   throw new EdgeAccessError(400,'Unknown Evolution operation');
  }catch(error){console.error('[swish-edge-evolution] operation failed; production code unchanged');return edgeError(error);}
 });
+
 
 

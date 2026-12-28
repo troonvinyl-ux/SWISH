@@ -1,14 +1,25 @@
 name: NumisEdge adaptive profile offline trial
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
       - 'scripts/numisedge/**'
+      - 'supabase/functions/_shared/swishEdgeAdaptive*.ts'
+      - 'supabase/functions/swish-edge-evolution/index.ts'
+      - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
+      - 'components/feature/AdaptiveBenchmarkPanel.tsx'
+      - 'components/feature/EdgeEvolutionPanel.tsx'
       - 'scripts/benchmark-numisedge-adaptive.mjs'
       - '.github/workflows/numisedge-adaptive-trial.yml'
   pull_request:
     paths:
       - 'scripts/numisedge/**'
+      - 'supabase/functions/_shared/swishEdgeAdaptive*.ts'
+      - 'supabase/functions/swish-edge-evolution/index.ts'
+      - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
+      - 'components/feature/AdaptiveBenchmarkPanel.tsx'
+      - 'components/feature/EdgeEvolutionPanel.tsx'
       - 'scripts/benchmark-numisedge-adaptive.mjs'
       - '.github/workflows/numisedge-adaptive-trial.yml'
 permissions:
@@ -16,10 +27,15 @@ permissions:
 jobs:
   synthetic-trial:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - run: node scripts/benchmark-numisedge-adaptive.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check supabase/functions/_shared/swishEdgeAdaptiveRoutes.ts supabase/functions/swish-edge-evolution/index.ts
+      - run: deno test supabase/tests/swish_edge_adaptive_lab.test.ts
