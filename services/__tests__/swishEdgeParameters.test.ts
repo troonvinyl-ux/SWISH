@@ -1,8 +1,11 @@
 import fs from 'fs';
 // This unit test exercises registry normalization, not Expo authentication or network calls.
 jest.mock('../swishEdgeService',()=>({invokeEvolution:jest.fn()}));
+// The normalization unit does not decode native images; avoid importing Expo's ESM native bridge.
+jest.mock('../edgeReviewCopyService',()=>({prepareEdgeReviewCopy:jest.fn()}));
 import {normalizeParameterValues} from '../swishEdgeParameterService';
 describe('SWISH Edge parameter integration contracts',()=>{
+ test('adaptive benchmark is mounted only through the owner lab and outside the live detector',()=>{const panel=fs.readFileSync('components/feature/EdgeEvolutionPanel.tsx','utf8'),endpoint=fs.readFileSync('supabase/functions/swish-edge-evolution/index.ts','utf8'),live=fs.readFileSync('supabase/functions/swish-edge-remove-background/index.ts','utf8');expect(panel).toContain('<AdaptiveBenchmarkPanel enabled={enabled}/>');expect(endpoint).toContain('authorizeEdge(req,true)');expect(endpoint).toContain('handleAdaptiveLab(ctx,body)');expect(live).not.toContain('swishEdgeAdaptive');});
  test('Master Admin mounts parameter laboratory inside existing Evolution panel',()=>{expect(fs.readFileSync('app/master-admin.tsx','utf8')).toContain('<EdgeEvolutionPanel');expect(fs.readFileSync('components/feature/EdgeEvolutionPanel.tsx','utf8')).toContain('<EdgeParameterPanel enabled={enabled}/>');});
  test('only the trusted owner endpoint mounts learning routes',()=>{const endpoint=fs.readFileSync('supabase/functions/swish-edge-evolution/index.ts','utf8');expect(endpoint).toContain('authorizeEdge(req,true)');expect(endpoint).toContain('handleEdgeLearning(ctx,body)');const production=fs.readFileSync('supabase/functions/swish-edge-remove-background/index.ts','utf8');expect(production).not.toContain('processParameterizedEdge');expect(production).not.toContain('swish_edge_parameter_drafts');});
  test('drafts and latest-wins previews persist without production mutation',()=>{const hook=fs.readFileSync('hooks/useEdgeParameters.ts','utf8');expect(hook).toContain('cacheParameters');expect(hook).toContain('saveEdgeParameterDraft');expect(hook).toContain('request.current');expect(hook).toContain('saveChain');expect(hook).not.toContain("route:'control'");});
