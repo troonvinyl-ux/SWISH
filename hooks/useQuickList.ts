@@ -54,7 +54,7 @@ export function useQuickList(nicheId:QuickListNiche,options:{studio?:boolean;aut
  const captureStart=useCallback(()=>{stamp('T2');},[stamp]);
  const fail=useCallback((name:string,message:string,started:number)=>{if(timing.current){stamp(undefined,{failures:[...(timing.current.failures??[]),{operation:name,at:Date.now(),elapsedMs:Math.max(0,Date.now()-started),message}],reasons:[...new Set([...(timing.current.reasons??[]),message])]});checkpoint();}},[stamp,checkpoint]);
  const preparePhotoStudio=useCallback((image:CapturedImage):Promise<CapturedImage>=>{
-  if(autoDetect||/packet|ticket|holder|information/i.test(`${image.slotId} ${image.slotLabel}`)||!shouldAutoRemoveBackground(nicheId)||image.studio?.originalUri===image.uri)return Promise.resolve(image);
+  if(image.manualCorrection||autoDetect||/packet|ticket|holder|information/i.test(`${image.slotId} ${image.slotLabel}`)||!shouldAutoRemoveBackground(nicheId)||image.studio?.originalUri===image.uri)return Promise.resolve(image);
   const key=`${scope}:${image.slotId}:${image.uri}`,existing=photoStudioFlights.current.get(key);if(existing)return existing;
   const version=serial.current;
   const work=photoStudioQueue.current.catch(()=>{}).then(async()=>{if(!tenant||!validFor(version))return image;const prepared=await prepareCapturedImages([image],{tenantId:tenant.id,nicheId});return Object.assign(image,prepared[0]??image);});
@@ -119,10 +119,14 @@ export function useQuickList(nicheId:QuickListNiche,options:{studio?:boolean;aut
   if(!scope||!tenant||operation.current||current.current.itemId||current.current.draft||!nextSlot||(current.current.images.length>=maximum&&!current.current.images.some(p=>p.slotId===nextSlot.id)))return;
   action();captureStart();const version=serial.current;operation.current=true;const started=Date.now();patch({phase:'Retaining original photograph'});
   try{const image=await retainCaptureImage({...photo,slotId:nextSlot.id,slotLabel:nextSlot.label});if(!validFor(version))return;const images=[...current.current.images.filter(entry=>entry.slotId!==image.slotId),image],next={...current.current,images,photoSlotId:'',result:null,reviewed:false,error:''};await retainQuickRecovery(scope,{images,sessionId:next.sessionId,state:next});if(validFor(version)){
-    patch(next);void preparePhotoStudio(image).then(prepared=>{if(!validFor(version)||current.current.processing||current.current.draft||current.current.itemId)return;const latest=current.current.images;if(latest.some(entry=>entry.slotId===prepared.slotId&&entry.uri===prepared.uri))patch({images:latest.map(entry=>entry.slotId===prepared.slotId&&entry.uri===prepared.uri?prepared:entry)});}).catch(()=>{});
+    patch(next);void preparePhotoStudio(image).then(prepared=>{if(!validFor(version)||current.current.processing||current.current.draft||current.current.itemId)return;const latest=current.current.images;if(latest.some(entry=>entry.slotId===prepared.slotId&&entry.uri===prepared.uri))patch({images:latest.map(entry=>entry.slotId===prepared.slotId&&entry.uri===prepared.uri&&!entry.manualCorrection?prepared:entry)});}).catch(()=>{});
    }}catch(cause){if(validFor(version)){const message=cause instanceof Error?cause.message:'Original could not be retained. Retry before leaving.';patch({error:message});fail('capture',message,started);}}
   finally{if(validFor(version)){operation.current=false;patch({phase:''});}}
  },[scope,tenant?.id,nextSlot,action,captureStart,patch,validFor,fail,preparePhotoStudio,autoDetect]);
+ const selectCorrection=useCallback((uri:string,correction:NonNullable<CapturedImage['manualCorrection']>)=>{
+  if(operation.current||current.current.itemId||current.current.processing||!current.current.images.some(i=>i.uri===uri))throw new Error('Capture changed; reopen the original face.');
+  studioFlight.current=null;action(true);patch({images:current.current.images.map(i=>i.uri===uri?{...i,manualCorrection:correction}:i),reviewed:false,error:''});
+ },[action,patch]);
  const removeBackground=useCallback(async(slotId:string)=>{
   const image=current.current.images.find(photo=>photo.slotId===slotId);if(!scope||!tenant||!image||operation.current||current.current.processing||current.current.itemId||current.current.draft)return;
   const version=serial.current,started=Date.now();action(true);operation.current=true;patch({processing:true,phase:'Removing this photo background',error:''});
@@ -141,7 +145,7 @@ export function useQuickList(nicheId:QuickListNiche,options:{studio?:boolean;aut
   if(!studioMode&&nicheId==='tunes_flip'&&before.mode==='cd_box_set'&&!musicDiscCount(before.measurements.observed_disc_count)){patch({error:'Enter the number of discs physically present before preparing this box-set draft.'});return;}
   operation.current=true;const version=serial.current,started=Date.now();patch({processing:true,phase:before.result?'Reusing identification · retrying draft':'Identifying original specialist evidence',error:''});let itemId=before.itemId,retainedResult=before.result,step='identification';
   try{
-   const studioKey=`${before.sessionId}:${before.images.map(image=>image.uri).join('|')}`;
+   const studioKey=`${before.sessionId}:${before.images.map(image=>image.uri+':'+(image.manualCorrection?.correctionId??'')).join('|')}`;
    if(studioFlight.current?.key!==studioKey)studioFlight.current={key:studioKey,promise:Promise.all(before.images.map(preparePhotoStudio))};
    const optionalStudio=studioFlight.current.promise;void optionalStudio.catch(()=>{});
    if(!before.result)stamp(undefined,{aiAttempted:true});const answers:Record<string,string>={...before.measurements,...(before.studio?{_studio_notes:before.studio.notes,_studio_observations:JSON.stringify(before.studio.evidence?{candidate:before.studio.evidence.candidate,photos:before.studio.evidence.photos,coinPacket:before.studio.evidence.coinPacket,missing:before.studio.evidence.missing,conflicts:before.studio.evidence.conflicts}:{}).slice(0,5000)}:{})};
@@ -232,5 +236,5 @@ export function useQuickList(nicheId:QuickListNiche,options:{studio?:boolean;aut
  },[nicheId,patch]);
  const elapsedMs=visibleState.timing?.timestamps.T1!=null?Math.max(0,(visibleState.timing.timestamps.T7??clock)-visibleState.timing.timestamps.T1):null;
  const nextItem=useCallback(async()=>{if(operation.current)return;const fresh={...emptyQuickList(),scope};current.current=fresh;setState(fresh);await startRef.current();},[scope,setState]);
- return {nextItem,isCurrentSession,state:visibleState,scope,barcodeLookup,config:NICHES[nicheId],slots,nextSlot,missing,captureProfile,barcodeSupported:quickBarcodeSupported(nicheId),elapsedMs,answerEvidence,reviewPacket,reviewEvidence,captureStart,changeCapture,removeBackground,removePhoto,addPhoto,barcode,tryAnotherBarcodeMatch,selectLead,openBarcodeSource,useBarcode,useVisual,start,build,edit,setSpecific,confirm,publish:()=>{action();void publish();},checkLive,toggleAuto,chooseCategory,action,patch,recovery,resume,recoveryAvailable,retryPhotos};
+ return {nextItem,isCurrentSession,state:visibleState,scope,barcodeLookup,config:NICHES[nicheId],slots,nextSlot,missing,captureProfile,barcodeSupported:quickBarcodeSupported(nicheId),elapsedMs,answerEvidence,reviewPacket,reviewEvidence,captureStart,changeCapture,selectCorrection,removeBackground,removePhoto,addPhoto,barcode,tryAnotherBarcodeMatch,selectLead,openBarcodeSource,useBarcode,useVisual,start,build,edit,setSpecific,confirm,publish:()=>{action();void publish();},checkLive,toggleAuto,chooseCategory,action,patch,recovery,resume,recoveryAvailable,retryPhotos};
 }

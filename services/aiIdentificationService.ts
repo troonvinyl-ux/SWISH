@@ -38,6 +38,7 @@ export interface CapturedImage {
   slotLabel: string;
   // Distinct presentation role; uri always remains the untouched original.
   studio?: StudioResult;
+  manualCorrection?: {correctionId:string;transparentUrl:string;sourceHash:string;inputMode:string};
   originalStorageUri?: string;
   originalByteHash?: string; // Fingerprint of the stored capture/or authorised upload copy.
   uploadCopy?: CaptureUploadCopy; // Local full-resolution uri remains the untouched evidence source.

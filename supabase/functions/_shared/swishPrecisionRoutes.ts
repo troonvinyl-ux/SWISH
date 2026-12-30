@@ -9,6 +9,7 @@ import {proposeAdaptiveProfile} from './swishEdgeAdaptiveProfile.ts';
 import {runAdaptiveTrial} from './swishEdgeAdaptiveTrial.ts';
 import {detectCoinFence} from './phq_quad_2_0_2_production__src_lib_pixelhoover_removeCoinBackground.ts';
 import {renderOutline,PRECISION_REVISION,type Point} from './swishPrecisionGeometry.ts';
+import {attachPrecisionCorrection,consentPrecision,existingPrecisionCorrection} from './swishPrecisionSelection.ts';
 import {resolvePrecisionOutline} from './swishPrecisionEllipse.ts';
 const bucket='swish-edge-experiments',startAction='precision_outline_input_v1',saveAction='precision_outline_saved_v1';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -16,10 +17,13 @@ function checked(r:any){if(r.error||!r.data)throw new Error('Precision evidence 
 async function record(ctx:any,action:string,after_state:unknown){return checked(await ctx.admin.from('swish_edge_events').insert({actor_id:ctx.user.id,action,after_state,reason:'Explicit user precision-outline operation; no automatic learning or promotion'}).select('id').single()).id;}
 export async function handlePrecisionRoute(ctx:Parameters<typeof authorizeEdgeCoins>[0],body:Record<string,any>){
  if(body.nicheId!=='coins')throw new EdgeAccessError(403,'Coin module required');
- const tenantId=await authorizeEdgeCoins(ctx,body.tenantId);
+ const tenantId=await authorizeEdgeCoins(ctx,body.tenantId,!['precision_attach','precision_consent'].includes(body.route));
+ if(body.route==='precision_attach'){const budget=await ctx.admin.rpc('swish_edge_reserve',{p_user_id:ctx.user.id});if(budget.error||budget.data!==true)throw new EdgeAccessError(429,'Photographic rate limit reached. Retry attachment shortly.');return attachPrecisionCorrection(ctx,tenantId,body);}
+ if(body.route==='precision_consent')return consentPrecision(ctx,tenantId,body);
  if(body.route==='precision_prepare'){
   if(typeof body.originalPath!=='string')throw new EdgeAccessError(400,'Archived original required');
   const {photo,bytes}=await registerEdgePhoto(ctx,tenantId,body.originalPath);
+  const priorCorrection=await existingPrecisionCorrection(ctx,tenantId,photo);
   const original=canUseArchivedOriginal(bytes);
   const input=original?bytes:decodeReviewCopy(body.imageDataUrl),hash=await edgeHash(input),source=decodeEdgeRaster(input);
   const root=`${ctx.user.id}/precision/${tenantId}/${photo.id}/${crypto.randomUUID()}`,inputBucket=original?'swish-edge-originals':bucket,inputPath=original?photo.original_path:root+'/input.jpg';
@@ -39,7 +43,7 @@ export async function handlePrecisionRoute(ctx:Parameters<typeof authorizeEdgeCo
   }catch{/* A failed detector must not prevent manual tracing. */}
   const state={revision:PRECISION_REVISION,tenantId,photoId:photo.id,sourceHash:photo.source_sha256,inputHash:hash,inputMode:original?'archived-original':'bounded-copy',inputBucket,inputPath,root,width:source.width,height:source.height,guide,profile:proposal.profile,reason:proposal.reason};
   const previewId=await record(ctx,startAction,state);
-  return {previewId,width:state.width,height:state.height,guide,profile:state.profile,reason:state.reason,inputMode:state.inputMode,sourceUrl:await signedEdge(ctx.admin,inputBucket,inputPath)};
+  return {previewId,width:state.width,height:state.height,guide,profile:state.profile,reason:state.reason,inputMode:state.inputMode,priorCorrection,sourceUrl:await signedEdge(ctx.admin,inputBucket,inputPath)};
  }
  if(body.route!=='precision_save'||typeof body.previewId!=='string'||!uuid.test(body.previewId)||body.confirm!==true)throw new EdgeAccessError(400,'Current preview and explicit outline confirmation required');
  const event=checked(await ctx.admin.from('swish_edge_events').select('after_state').eq('id',body.previewId).eq('actor_id',ctx.user.id).eq('action',startAction).single()),s=event.after_state;
@@ -50,5 +54,6 @@ export async function handlePrecisionRoute(ctx:Parameters<typeof authorizeEdgeCo
  const correctionHash=await edgeHash(new TextEncoder().encode(JSON.stringify(correction.points))),path=s.root+'/'+correctionHash+'.png';
  await edgePut(ctx.admin,bucket,path,png,'image/png');
  const id=await record(ctx,saveAction,{...s,previewId:body.previewId,points:correction.points,...chosen.evidence,cutoutPath:path,cutoutHash:await edgeHash(png),bounds:correction.bounds,foreground:correction.foreground,humanConfirmed:true,trainingEligible:false});
- return {correctionId:id,transparentUrl:await signedEdge(ctx.admin,bucket,path),sourceHash:s.sourceHash,inputMode:s.inputMode,trainingEligible:false};
+ const priorConsent=await ctx.admin.from('swish_edge_learning_samples').select('consented,correction_event_id').eq('photo_id',s.photoId).maybeSingle();
+ return {correctionId:id,learningConsented:priorConsent.data?.consented===true&&!!priorConsent.data?.correction_event_id,transparentUrl:await signedEdge(ctx.admin,bucket,path),sourceHash:s.sourceHash,inputMode:s.inputMode,contributionEligible:s.inputMode==='archived-original',trainingEligible:false};
 }

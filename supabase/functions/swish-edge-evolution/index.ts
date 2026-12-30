@@ -21,6 +21,14 @@ Deno.serve(async req=>{
    const {handleAdaptiveLab}=await import('../_shared/swishEdgeAdaptiveRoutes.ts');
    return edgeJson(await handleAdaptiveLab(ctx,body));
   }
+  if(['precision_review_queue','precision_review'].includes(body.route)){
+   const {reviewPrecision}=await import('../_shared/swishPrecisionSelection.ts');
+   const result=await reviewPrecision(ctx,body);
+   if(body.route==='precision_review'&&body.verdict==='approve'&&typeof EdgeRuntime!=='undefined'){
+    const {continueEdgeLearning}=await import('../_shared/swishEdgeLearningRoutes.ts');EdgeRuntime.waitUntil(continueEdgeLearning(ctx));
+   }
+   return edgeJson(result);
+  }
   const learningRoutes=['continuous_learning','learning_worker','parameters','save_parameters','save_profile','preview_parameters','original_info','photo_trial_plan','photo_trial_decision','consent_sample','verify_mask','start_learning','cancel_learning','learning_step','suggestion_action'];
   if(learningRoutes.includes(body.route)){
    let module:typeof import('../_shared/swishEdgeLearningRoutes.ts');

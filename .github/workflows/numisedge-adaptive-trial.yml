@@ -11,6 +11,8 @@ on:
       - 'supabase/functions/swish-edge-remove-background/index.ts'
       - 'supabase/functions/swish-edge-evolution/index.ts'
       - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
+      - 'supabase/tests/swish_precision_selection.test.ts'
+      - 'supabase/migrations/20261230181000_swish_precision_selection_learning.sql'
       - 'components/feature/AdaptiveBenchmarkPanel.tsx'
       - 'components/feature/AdaptiveTraceEditor.tsx'
       - 'components/feature/PrecisionTraceSurface.tsx'
@@ -28,6 +30,8 @@ on:
       - 'supabase/functions/swish-edge-remove-background/index.ts'
       - 'supabase/functions/swish-edge-evolution/index.ts'
       - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
+      - 'supabase/tests/swish_precision_selection.test.ts'
+      - 'supabase/migrations/20261230181000_swish_precision_selection_learning.sql'
       - 'components/feature/AdaptiveBenchmarkPanel.tsx'
       - 'components/feature/AdaptiveTraceEditor.tsx'
       - 'components/feature/PrecisionTraceSurface.tsx'
@@ -53,6 +57,6 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno check supabase/functions/_shared/swishEdgeAdaptiveRoutes.ts supabase/functions/_shared/swishPrecisionRoutes.ts supabase/functions/swish-edge-evolution/index.ts
-      - run: deno test supabase/tests/swish_edge_adaptive_lab.test.ts
+      - run: deno test supabase/tests/swish_edge_adaptive_lab.test.ts supabase/tests/swish_precision_selection.test.ts
 
 

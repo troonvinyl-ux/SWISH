@@ -1,3 +1,4 @@
+import PrecisionContributionPanel from './PrecisionContributionPanel';
 import AdaptiveTraceEditor from './AdaptiveTraceEditor';
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
@@ -87,6 +88,7 @@ export function AdaptiveBenchmarkPanel({enabled}:{enabled:boolean}){
   <Text style={s.title}>Adaptive NumisEdge benchmark</Text>
   <Text style={s.body}>Compare the frozen detector with automatic per-photo profiles on archived originals. These trials cannot change production.</Text>
   {!opened?<Button label="Open adaptive benchmark" action={launch} disabled={busy}/>:<>
+   <PrecisionContributionPanel/>
    <Button label="Refresh saved results" action={()=>void execute(current=>refresh(current,selected).then(()=>{}))} disabled={busy}/>
    {overview?<>{!overview.productionEnabled||overview.productionId!=='quad-2.0.2-production'?<Text style={s.warning}>Frozen Quad 2.0.2 is the comparison reference; the current live route differs or is disabled.</Text>:null}<Text style={s.body}>{attached.length}/16 originals attached · {ready}/16 comparable · {approved}/16 visually approved · {reviewCount} need review · {failed} failed</Text>
     {unique<attached.length?<Text style={s.warning}>Duplicate original hashes across required slots. A valid benchmark needs sixteen distinct photographs.</Text>:null}
@@ -100,7 +102,7 @@ export function AdaptiveBenchmarkPanel({enabled}:{enabled:boolean}){
       {detail.originalUrl&&detail.run&&detail.result.sourceWidth&&detail.result.sourceHeight?<AdaptiveTraceEditor key={detail.run.id} uri={detail.originalUrl} width={detail.result.sourceWidth} height={detail.result.sourceHeight} disabled={busy} onSave={async (points,evidence)=>{await invokeEvolution({route:'adaptive_trace',fixtureId:detail.fixtureId,attachmentId:detail.attachmentId,runId:detail.run!.id,points,...evidence,confirm:true});await execute(current=>loadFace(detail.fixtureId,current));}}/>:null}
       {detail.result.correctedUrl?<><Photo label="Human-corrected rim (reference)" uri={detail.result.correctedUrl}/>
        {detail.result.score?<><Text style={s.label}>Comparison against your confirmed rim {detail.result.score.referenceMode==='ellipse'?'(ellipse fit)':''}</Text><View style={s.row}><ScoreCard label="Frozen production" score={detail.result.score.baseline}/><ScoreCard label="Adaptive" score={detail.result.score.adaptive}/></View><Text style={s.body}>Outline agreement is intersection over union with your traced mask, not independent accuracy. Counts use original coordinates; downsampled PNGs give estimated counts. Neither score changes production or trains the engine.</Text></>:null}
-       {detail.result.traceId?<Button label="Use correction for learning validation" action={addReference} disabled={busy}/>:null}
+       {detail.result.traceId?<Text style={s.body}>To use this cutout on inventory, open Redraw outline for the identical saved original and choose Use corrected image. The existing correction is retrieved rather than traced again.</Text>:null}{detail.result.traceId?<Button label="Use correction for learning validation" action={addReference} disabled={busy}/>:null}
        {detail.result.traceId&&(!detail.result.score||detail.result.score.baseline.status==='unavailable'||detail.result.score.adaptive.status==='unavailable')?<Button label={detail.result.score?'Recheck comparison':'Compare saved correction'} action={compareSaved} disabled={busy}/>:null}
       </>:null}
       <TextInput style={s.input} multiline editable={!busy} accessibilityLabel="Adaptive review notes" placeholder="Rim, shadow or interior observations" placeholderTextColor={Colors.textSecondary} value={notes} onChangeText={setNotes}/>

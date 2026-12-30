@@ -98,3 +98,11 @@ test('large source comparison is explicitly an estimate; mapping validates origi
  const i=output.data.findIndex((v,i)=>i%4===3&&v===255);output.data[i-1]^=255;
  assert.throws(()=>scoreRenderedRim(source,ref,output,bounds),/original RGB/);
 });
+
+import {availableListingPhotos,preferredListingPhotos,selectedListingPhotos,processedListingPhotoIssue,studioImageIsUsable} from '../shared/smartStudio.ts';
+test('selected manual correction preferred; originals and old choices preserved',()=>{
+ const original='https://test.invalid/storage/v1/object/public/item-images/item/one.png',other=original.replace('one','two'),root='https://test.invalid/storage/v1/object/public/item-images/tenant/studio/user/coins/precision/',key='a'.repeat(64),white=root+key+'/presentation.png',transparent=root+key+'/transparent.png';
+ const entry={version:'backgrounderase-3.0.0',status:'ready',approved:true,originalUri:original,enhancedUri:white,transparentUri:transparent,sourceHash:'b'.repeat(64),cacheKey:key,correctionId:'confirmed',manualVerified:true,manualPreferred:true,variants:{whitePng:white,transparentPng:transparent},quality:{method:'manual-outline',sourcePixelsOnly:true,presentationVersion:'precision-presentation-v1',checks:{sourceUnchanged:true,foregroundPresent:true,transparencyPresent:true,closeCrop:true}}};
+ const attributes={_smart_studio_images:{precision:entry},ebay_listing_media:[original,other]};
+ assert.ok(studioImageIsUsable(entry));assert.deepEqual(preferredListingPhotos([original,other],attributes),[white,other]);assert.deepEqual(selectedListingPhotos([original,other],attributes),[original,other]);assert.ok(availableListingPhotos([original,other],attributes).includes(transparent));assert.equal(processedListingPhotoIssue([original,other],attributes,[transparent,other]),null);assert.ok(processedListingPhotoIssue([original,other],{_smart_studio_images:{precision:{...entry,manualVerified:false}}},[transparent]));
+});

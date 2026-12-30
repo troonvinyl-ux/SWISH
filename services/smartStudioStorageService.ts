@@ -28,7 +28,7 @@ function storedStudioResult(result:StudioResult,originalUri:string):StudioResult
   ...(result.detection?{detection:result.detection}:{}),...(result.transform?{transform:result.transform}:{})}));
 }
 export async function linkStudioImages(tenantId:string,itemId:string,images:readonly CapturedImage[]):Promise<string|null> {
- const entries=images.filter(image=>studioImageIsUsable(image.studio)&&image.originalStorageUri);
+ const entries=images.filter(image=>studioImageIsUsable(image.studio)&&image.studio?.quality.method!=='manual-outline'&&image.originalStorageUri);
  if(!entries.length)return null;
  const client=getSupabaseClient();const read=await client.from('items').select('attributes,media,updated_at').eq('id',itemId).eq('tenant_id',tenantId).maybeSingle();
  if(read.error||!read.data?.updated_at)return 'Studio image ownership/version could not be verified.';
@@ -47,7 +47,7 @@ export async function linkStudioImages(tenantId:string,itemId:string,images:read
 export async function saveExistingStudioImage(options:{tenantId:string;nicheId:string;itemId:string;slotId:string;originalUri:string;studio:StudioResult;signal:AbortSignal}):Promise<{item:Item|null;error:string|null}> {
  const {tenantId,nicheId,itemId,slotId,originalUri,studio,signal}=options;
  const specialists=getProductionNicheSpecialistIds(nicheId);
- if(!tenantId||!itemId||!specialists.length||studio.originalUri!==originalUri||studio.version!==SMART_STUDIO_VERSION||!['ready','review'].includes(studio.status)||!studioImageIsUsable(studio))return {item:null,error:'Studio provenance or workspace is invalid; original retained.'};
+ if(studio.quality.method==='manual-outline'||!tenantId||!itemId||!specialists.length||studio.originalUri!==originalUri||studio.version!==SMART_STUDIO_VERSION||!['ready','review'].includes(studio.status)||!studioImageIsUsable(studio))return {item:null,error:'Studio provenance or workspace is invalid; original retained.'};
  const controller=new AbortController();const cancel=()=>controller.abort();
  signal.addEventListener('abort',cancel,{once:true});const timer=setTimeout(cancel,15000);
  const check=()=>{if(signal.aborted||controller.signal.aborted)throw new Error('Studio association cancelled or timed out. Reload to confirm any saved result.');};

@@ -1,5 +1,6 @@
 // The only capture -> existing item-images -> canonical media/role persistence pipeline.
 // Metadata retries never replay an upload, identification, valuation or marketplace write.
+import {edgeFailure} from './swishEdgeService';
 import { getSupabaseClient } from '@/template';
 import { recordPrevention } from './performanceMonitoringService';
 import type { CapturedImage } from './aiIdentificationService';
@@ -45,7 +46,7 @@ async function commit(tenantId: string, itemId: string, assets: PhotoAsset[], ex
       attributes._photo_pipeline = { version: PHOTO_PIPELINE_VERSION, status: required.length && required.every(entry => entry.url && media.includes(entry.url)) ? 'complete' : 'retry_required', expected: required };
     }
     const studio = { ...(attributes._smart_studio_images ?? {}) };
-    for (const image of images) if (image.originalStorageUri && media.includes(image.originalStorageUri) && studioImageIsUsable(image.studio)) studio[image.slotId] = { ...image.studio!, originalUri: image.originalStorageUri };
+    for (const image of images) if (image.originalStorageUri && media.includes(image.originalStorageUri) && studioImageIsUsable(image.studio)&&image.studio?.quality.method!=='manual-outline') studio[image.slotId] = { ...image.studio!, originalUri: image.originalStorageUri };
     if (Object.keys(studio).length) attributes._smart_studio_images = studio;
     if (!jsonSame(row.media ?? [], media) || !jsonSame(row.attributes ?? {}, attributes)) {
       assertCurrent(isCurrent);
@@ -58,7 +59,7 @@ async function commit(tenantId: string, itemId: string, assets: PhotoAsset[], ex
     }
     if (assets.some(asset => !check.media?.includes(asset.url) || !check.attributes?._photo_assets?.some((entry: PhotoAsset) => entry.url === asset.url && entry.slotId === asset.slotId && (!asset.hash || asset.hash === entry.hash)))) throw new Error('Persisted original photo references/roles could not be confirmed. Retry this saved item.');
     if (expected && !jsonSame(check.attributes?._photo_pipeline, attributes._photo_pipeline)) throw new Error('Photo completeness readback could not be confirmed. Reload the saved item.');
-    for (const image of images) if (image.originalStorageUri && studioImageIsUsable(image.studio) && check.attributes?._smart_studio_images?.[image.slotId]?.enhancedUri !== image.studio?.enhancedUri) throw new Error('Processed photo association could not be confirmed. Originals are retained.');
+    for (const image of images) if (image.originalStorageUri && studioImageIsUsable(image.studio)&&image.studio?.quality.method!=='manual-outline' && check.attributes?._smart_studio_images?.[image.slotId]?.enhancedUri !== image.studio?.enhancedUri) throw new Error('Processed photo association could not be confirmed. Originals are retained.');
     return check;
   }
   throw new Error('Inventory changed repeatedly. Reload before linking photos.');
@@ -123,6 +124,13 @@ async function persist(tenantId: string, itemId: string, source: CapturedImage[]
     assertCurrent(options.isCurrent);
     // Re-read after the checkpoint write: its updated_at is no longer the initial row version.
     const check=await commit(tenantId, itemId, assets, options.appendOnly ? null : expected, originals, undefined, undefined, options.isCurrent);
+    for(const image of originals){
+      if(!image.manualCorrection||!image.originalStorageUri)continue;
+      assertCurrent(options.isCurrent);
+      const r=await getSupabaseClient().functions.invoke('swish-edge-remove-background',{body:{route:'precision_attach',tenantId,nicheId:'coins',itemId,originalUri:image.originalStorageUri,correctionId:image.manualCorrection.correctionId,confirm:true}});
+      if(r.error||!r.data?.success){errors.push(`${image.slotLabel}: ${r.error?await edgeFailure(r.error):'Correction not linked; original retained. Retry photos on the same item.'}`);continue;}
+      image.studio=r.data.metadata;image.manualCorrection={...image.manualCorrection,transparentUrl:r.data.metadata.transparentUri};image.enhancedUri=r.data.metadata.enhancedUri;
+    }
     const issue = options.appendOnly ? null : photoPersistenceIssue(check.media ?? [], check.attributes ?? {});
     if (issue && !errors.length) errors.push(issue);
     return { urls: originals.filter(image => image.originalStorageUri).map(image => image.originalStorageUri!), images: originals, errors, complete: !errors.length && !issue };
@@ -132,7 +140,7 @@ async function persist(tenantId: string, itemId: string, source: CapturedImage[]
   }
 }
 export function persistCapturedItemPhotos(tenantId: string, itemId: string, images: CapturedImage[], options: PersistPhotoOptions = {}): Promise<PersistedCapturePhotos> {
-  const key = `${tenantId}:${itemId}:${options.processImages !== false}:${options.appendOnly === true}:${JSON.stringify(images.map(image => [image.slotId, image.uri]))}`;
+  const key = `${tenantId}:${itemId}:${options.processImages !== false}:${options.appendOnly === true}:${JSON.stringify(images.map(image => [image.slotId, image.uri,image.manualCorrection?.correctionId]))}`;
   const existing = flights.get(key); if (existing) { recordPrevention('photo_flight'); return existing; }
   const pending = persist(tenantId, itemId, images, options.processImages !== false, options).finally(() => { if (flights.get(key) === pending) flights.delete(key); });
   flights.set(key, pending); return pending;
