@@ -18,13 +18,15 @@ export function studioAssociationMatches(actual:unknown,expected:StudioResult):b
  if(!saved||!studioImageIsUsable(saved))return false;
  return ['version','status','originalUri','enhancedUri','maskUri','sourceHash','cacheKey'].every(key=>
   (saved[key as keyof StudioResult]??null)===(expected[key as keyof StudioResult]??null))
-  && sameJson(saved.quality,expected.quality);
+  && sameJson(saved.quality,expected.quality)
+  && (expected.quality.method!=='pixelhoover'||(['runId','engineVersion','engineBuildHash','transparentUri','approved','processingInputHash','inputMode'] as const).every(key=>saved[key]===expected[key])&&sameJson(saved.variants,expected.variants));
 }
 function storedStudioResult(result:StudioResult,originalUri:string):StudioResult {
  // Explicit JSON shape: no cachedAt, cached, enhancedImage or other response-only metadata.
  return JSON.parse(JSON.stringify({version:result.version,status:result.status,originalUri,
   enhancedUri:result.enhancedUri,maskUri:result.maskUri,sourceHash:result.sourceHash,cacheKey:result.cacheKey,
   confidence:result.confidence,warnings:result.warnings,quality:result.quality,
+  ...(result.quality.method==='pixelhoover'?{runId:result.runId,engineVersion:result.engineVersion,engineBuildHash:result.engineBuildHash,transparentUri:result.transparentUri,variants:result.variants,approved:result.approved,processingInputHash:result.processingInputHash,inputMode:result.inputMode}:{}),
   ...(result.detection?{detection:result.detection}:{}),...(result.transform?{transform:result.transform}:{})}));
 }
 export async function linkStudioImages(tenantId:string,itemId:string,images:readonly CapturedImage[]):Promise<string|null> {
@@ -75,3 +77,4 @@ export async function saveExistingStudioImage(options:{tenantId:string;nicheId:s
  }catch(cause){return {item:null,error:cause instanceof Error?cause.message:'Studio association failed; original retained.'};}
  finally{clearTimeout(timer);signal.removeEventListener('abort',cancel);}
 }
+

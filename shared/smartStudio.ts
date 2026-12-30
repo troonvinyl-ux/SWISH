@@ -32,7 +32,7 @@ export interface StudioTransform {
 }
 export interface StudioResult {
  version: string; status: 'ready' | 'review' | 'fallback'; originalUri: string;
- enhancedUri?: string; maskUri?: string; sourceHash?: string; cacheKey?: string; engineVersion?:string; engineBuildHash?:string; correctionId?:string; manualVerified?:boolean; manualPreferred?:boolean; precisionRevision?:string; transparentUri?:string; processingInputHash?:string; inputMode?:'archived-original'|'bounded-copy';
+ enhancedUri?: string; maskUri?: string; sourceHash?: string; cacheKey?: string; engineVersion?:string; engineBuildHash?:string; runId?:string; correctionId?:string; manualVerified?:boolean; manualPreferred?:boolean; precisionRevision?:string; transparentUri?:string; processingInputHash?:string; inputMode?:'archived-original'|'bounded-copy';
  variants?:CoinPhotoVariants; settings?:CoinPhotoSettings; segmentationKey?:string; restored?:boolean; approved?:boolean;
  detection?: StudioDetection; transform?: StudioTransform; confidence: number;
  warnings: string[]; diagnostics?: string[]; quality: { sourcePixelsOnly: boolean; completeness: string;
@@ -202,6 +202,15 @@ export function studioImageIsUsable(entry: StudioResult | null | undefined): boo
  if(entry.quality?.method==='conventional')return [COIN_PRESENTATION_VERSION,COIN_LEGACY_PRESENTATION_VERSION].includes(entry.quality.presentationVersion??'')&&entry.quality.sourcePixelsOnly===true&&['validPng','dimensionsUnchanged','foregroundPresent','transparencyPresent','completeBoundary'].every(key=>entry.quality.checks?.[key]===true);
  return entry.quality?.method === 'backgrounderase' && entry.quality.provider === 'BackgroundErase' && BACKGROUND_ERASE_CHECKS.every(key => entry.quality.checks?.[key] === true);
 }
+/** A seller may explicitly choose a technically sound NumisEdge result even when rim review is advised.
+ * The marketplace endpoint independently checks the server run and immutable storage bytes. */
+export function numisEdgeListingCandidate(entry: StudioResult | null | undefined): boolean {
+ return !!entry && entry.quality?.method==='pixelhoover' && !entry.restored && studioImageIsUsable(entry)
+  && /^[a-f0-9]{64}$/.test(entry.sourceHash??'') && /^[a-f0-9]{64}$/.test(entry.cacheKey??'')
+  && /^[a-f0-9]{64}$/.test(entry.engineBuildHash??'') && !!entry.engineVersion && !!entry.runId
+  && typeof entry.transparentUri==='string' && entry.transparentUri.startsWith('https://')
+  && entry.variants?.transparentPng===entry.transparentUri && entry.variants?.whitePng===entry.enhancedUri;
+}
 export function studioForOriginal(original: string, attributes: Record<string,any>): StudioResult | undefined {
  const entries = attributes?._smart_studio_images;
  const matches=entries&&typeof entries==='object'?Object.values(entries).filter((entry:any)=>entry?.originalUri===original&&entry.status==='ready'&&studioImageIsUsable(entry)) as StudioResult[]:[];
@@ -227,7 +236,7 @@ export function isCaptureFrame(uri: string, attributes: Record<string,any>): boo
 }
 export function originalForStudioImage(uri: string, attributes: Record<string,any>): string {
  const entries = attributes?._smart_studio_images;
- const match = entries && typeof entries === 'object' && !Array.isArray(entries) ? Object.values(entries).find((entry:any) => (entry?.enhancedUri === uri||entry?.quality?.method==='manual-outline'&&entry?.transparentUri===uri) && entry.status === 'ready' && studioImageIsUsable(entry)) as StudioResult | undefined : undefined;
+ const match = entries && typeof entries === 'object' && !Array.isArray(entries) ? Object.values(entries).find((entry:any) => (entry?.enhancedUri === uri||['manual-outline','pixelhoover'].includes(entry?.quality?.method)&&entry?.transparentUri===uri) && (entry.status === 'ready'||numisEdgeListingCandidate(entry)) && studioImageIsUsable(entry)) as StudioResult | undefined : undefined;
  const frame = captureFrames(attributes).find(value => value.storageUri === uri);
  return match?.originalUri ?? frame?.originalUri ?? uri;
 }
@@ -275,13 +284,14 @@ export function preferredStudioImage(media:readonly string[],attributes:Record<s
  return preferredListingPhotos(media,attributes)[0];
 }
 export function preferredListingPhotos(media: readonly string[], attributes: Record<string,any>): string[] {
+ media=media.filter(uri=>!privateListingOriginal(uri,attributes));
  const originals=originalListingPhotos(media,attributes);
- const numis=Object.values(attributes?._smart_studio_images??{}).filter((entry:any)=>entry?.status==='ready'&&!entry.restored&&entry.approved!==false&&studioImageIsUsable(entry)&&['conventional','pixelhoover','manual-outline'].includes(entry.quality.method??'')&&originals.includes(entry.originalUri)) as StudioResult[];
- if(numis.length)return originals.map(uri=>{const entry=numis.find(e=>e.originalUri===uri&&e.quality.method==='manual-outline'&&e.manualPreferred!==false)??numis.find(e=>e.originalUri===uri);return entry?.variants?.jpeg??entry?.enhancedUri??marketplacePhotoForOriginal(uri,attributes);});
+ const numis=Object.values(attributes?._smart_studio_images??{}).filter((entry:any)=>entry?.status==='ready'&&!entry.restored&&entry.approved!==false&&studioImageIsUsable(entry)&&['conventional','pixelhoover','manual-outline'].includes(entry.quality.method??'')&&(entry.quality.method!=='pixelhoover'||numisEdgeListingCandidate(entry))&&originals.includes(entry.originalUri)) as StudioResult[];
+ if(numis.length)return originals.map(uri=>{const entry=numis.find(e=>e.originalUri===uri&&e.quality.method==='manual-outline'&&e.manualPreferred!==false)??numis.find(e=>e.originalUri===uri);return (entry?.quality.method==='pixelhoover'?entry.enhancedUri:entry?.variants?.jpeg??entry?.enhancedUri)??marketplacePhotoForOriginal(uri,attributes);});
  const frames = captureFrames(attributes);
  if (frames.length) return originalListingPhotos(media,attributes).map(uri => marketplacePhotoForOriginal(uri,attributes));
  if (attributes?._stamp_suggestions != null) return originalListingPhotos(media,attributes);
- const processed = processedItemPhotos(media,attributes);
+ const processed = processedItemPhotos(media,attributes).filter(uri=>availableListingPhotos(media,attributes).includes(uri));
  if (processed.length) return processed; // Item-wide policy: never mix originals with processed views.
  const entries = attributes?._smart_studio_images;
  const derivatives = new Set(entries && typeof entries === 'object' ? Object.values(entries).flatMap((entry:any) => [entry?.enhancedUri,entry?.maskUri]) : []);
@@ -293,11 +303,15 @@ export function originalListingPhotos(media: readonly string[], attributes: Reco
  const derivatives = new Set(entries && typeof entries === 'object' ? Object.values(entries).flatMap((entry:any) => [entry?.enhancedUri,entry?.maskUri]) : []);
  return [...new Set(media.filter(uri => typeof uri === 'string' && uri.startsWith('https://') && !derivatives.has(uri) && !/\/(?:studio|references)\//i.test(uri.split('?')[0])))];
 }
+function privateListingOriginal(uri:string,attributes:Record<string,any>):boolean {
+ return Array.isArray(attributes?._rapid_photo_roles)&&attributes._rapid_photo_roles.some((role:any)=>role?.original===uri&&role.role==='evidence');
+}
 export function availableListingPhotos(media: readonly string[], attributes: Record<string,any>): string[] {
- const originals=originalListingPhotos(media,attributes);
+ const originals=originalListingPhotos(media,attributes).filter(uri=>!privateListingOriginal(uri,attributes));
  return [...new Set(originals.flatMap(uri => {
-  const entries=Object.values(attributes?._smart_studio_images??{}).filter((e:any)=>e?.originalUri===uri&&e.status==='ready'&&e.approved!==false&&!e.restored&&studioImageIsUsable(e)) as StudioResult[];
+  const entries=Object.values(attributes?._smart_studio_images??{}).filter((e:any)=>e?.originalUri===uri&&(numisEdgeListingCandidate(e)||(e.status==='ready'&&e.approved!==false&&!e.restored&&studioImageIsUsable(e)&&e.quality.method!=='pixelhoover'))) as StudioResult[];
   return [uri,...captureFrames(attributes).filter(frame=>frame.originalUri===uri).map(frame=>frame.storageUri),...entries.flatMap(entry=>{
+   if(numisEdgeListingCandidate(entry))return [entry.enhancedUri!,entry.transparentUri!];
    const v=entry.variants,pair=v?.pairOriginals?.length===2&&v.pairOriginals.every(original=>originals.includes(original));
    return [entry.enhancedUri,...(['conventional','pixelhoover','manual-outline'].includes(entry.quality.method??'')?[v?.whitePng,v?.jpeg,...(entry.quality.method==='manual-outline'?[v?.transparentPng]:[]),...(pair?[v?.combinedPng,v?.combinedJpeg]:[])]:[])].filter((value):value is string=>typeof value==='string'&&value.startsWith('https://'));
   })];
@@ -321,3 +335,4 @@ export function visibleCapturedPhotos<T extends CapturedPresentationPhoto>(photo
  // One view per retained photo: a manual cutout must never hide the other originals.
  return [...photos];
 }
+
