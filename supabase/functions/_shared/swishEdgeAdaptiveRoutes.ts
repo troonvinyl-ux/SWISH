@@ -6,6 +6,7 @@ import {compiledEdgeAvailable,decodeEdgeRaster,edgeBuildHashes,edgeHash} from '.
 import {edgeDownload,edgePut,signedEdge} from './swishEdgeStorage.ts';
 import {ADAPTIVE_REVISION,compareAdaptivePhoto} from './swishEdgeAdaptiveComparison.ts';
 import {renderOutline,PRECISION_REVISION} from './swishPrecisionGeometry.ts';
+import {resolvePrecisionOutline} from './swishPrecisionEllipse.ts';
 const required=Array.from({length:8},(_,i)=>['obverse','reverse'].map(face=>`coin-${String(i+1).padStart(2,'0')}-${face}`)).flat();
 const slotPattern=/^(coin-0[1-8]-(obverse|reverse)|supplement-[a-z0-9_-]{1,40})$/;
 const runAction='adaptive_lab_run_v1',reviewAction='adaptive_lab_review_v1';
@@ -59,10 +60,10 @@ export async function handleAdaptiveLab(ctx:any,body:Record<string,any>){
   if(await edgeHash(bytes)!==key.sourceHash)throw new EdgeAccessError(409,'Archived original hash differs');
   const source=decodeEdgeRaster(bytes);
   if(source.width!==s.run.sourceWidth||source.height!==s.run.sourceHeight)throw new EdgeAccessError(409,'Run source geometry unavailable');
-  const output=renderOutline(source,body.points),png=pngEncode({...output.cutout,channels:4,depth:8});
+  const chosen=resolvePrecisionOutline(body,source.width,source.height),output=renderOutline(source,chosen.points),png=pngEncode({...output.cutout,channels:4,depth:8});
   const path=`${ctx.user.id}/adaptive/${ADAPTIVE_REVISION}/${s.photo.id}/${crypto.randomUUID()}/corrected.png`;
   await edgePut(db,'swish-edge-experiments',path,png,'image/png');
-  const event=await saveEvent(ctx,'adaptive_lab_trace_v1',{...key,runId:s.run.id,precisionRevision:PRECISION_REVISION,points:output.points,path,cutoutHash:await edgeHash(png),bounds:output.bounds,foreground:output.foreground,humanConfirmed:true,trainingEligible:false});
+  const event=await saveEvent(ctx,'adaptive_lab_trace_v1',{...key,runId:s.run.id,precisionRevision:PRECISION_REVISION,points:output.points,...chosen.evidence,path,cutoutHash:await edgeHash(png),bounds:output.bounds,foreground:output.foreground,humanConfirmed:true,trainingEligible:false});
   return {id:event.id,transparentUrl:await signedEdge(db,'swish-edge-experiments',path),productionMutation:false};
  }
  if(body.route==='adaptive_review'){

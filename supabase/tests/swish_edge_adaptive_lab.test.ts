@@ -1,3 +1,4 @@
+import {fitPrecisionEllipse} from '../functions/_shared/swishPrecisionEllipse.ts';
 import {encode as pngEncode,decode as pngDecode} from 'npm:fast-png@6.2.0';
 import {handleAdaptiveLab} from '../functions/_shared/swishEdgeAdaptiveRoutes.ts';
 import {edgeHash} from '../functions/_shared/swishEdgeEngine.ts';
@@ -37,6 +38,14 @@ Deno.test('owner-only adaptive route: archived bytes, paired evidence, stale rev
  assert(traced.result.correctedUrl===trace.transparentUrl&&traced.review===null,'Correction was not kept separate from approval');
  const evidence=events.find(e=>e.action==='adaptive_lab_trace_v1').after_state;
  assert(evidence.trainingEligible===false&&evidence.sourceHash===hash&&evidence.runId===runId,'Trace provenance missing');
+ const rawOval=Array.from({length:96},(_,i)=>{const a=i*2*Math.PI/96,r=.27*(1+.01*Math.sin(a*9));return {x:.5+r*Math.cos(a),y:.5+r*Math.sin(a)};});
+ const fitted=fitPrecisionEllipse(rawOval,width,height);
+ const oval:any=await handleAdaptiveLab(ctx,{route:'adaptive_trace',fixtureId,attachmentId,runId,points:fitted.points,traceMode:'ellipse',drawnPoints:fitted.drawnPoints,confirm:true});
+ assert(oval.transparentUrl&&oval.productionMutation===false,'Ellipse did not save separate evidence');
+ const ovalEvidence=events.find(e=>e.action==='adaptive_lab_trace_v1').after_state;
+ assert(ovalEvidence.traceMode==='ellipse'&&ovalEvidence.drawnPoints.length===fitted.drawnPoints.length&&ovalEvidence.points.length===360&&ovalEvidence.trainingEligible===false,'Ellipse provenance missing');
+ const ovalDetail:any=await handleAdaptiveLab(ctx,{route:'adaptive_detail',fixtureId});assert(ovalDetail.result.correctedUrl===oval.transparentUrl&&ovalDetail.review===null,'Ellipse changed review state');
+ 
  assert(((await handleAdaptiveLab(ctx,{route:'adaptive_run',fixtureId,attachmentId})) as any).cached,'Resume repeated work');
  await rejects(()=>handleAdaptiveLab(ctx,{route:'adaptive_review',fixtureId,attachmentId,runId:'wrong',verdict:'approve',confirmRim:true}),409);
  await rejects(()=>handleAdaptiveLab(ctx,{route:'adaptive_review',fixtureId,attachmentId,runId,verdict:'approve'}),400);

@@ -9,6 +9,7 @@ import {proposeAdaptiveProfile} from './swishEdgeAdaptiveProfile.ts';
 import {runAdaptiveTrial} from './swishEdgeAdaptiveTrial.ts';
 import {detectCoinFence} from './phq_quad_2_0_2_production__src_lib_pixelhoover_removeCoinBackground.ts';
 import {renderOutline,PRECISION_REVISION,type Point} from './swishPrecisionGeometry.ts';
+import {resolvePrecisionOutline} from './swishPrecisionEllipse.ts';
 const bucket='swish-edge-experiments',startAction='precision_outline_input_v1',saveAction='precision_outline_saved_v1';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function checked(r:any){if(r.error||!r.data)throw new Error('Precision evidence could not be saved or read');return r.data;}
@@ -45,9 +46,9 @@ export async function handlePrecisionRoute(ctx:Parameters<typeof authorizeEdgeCo
  if(s.revision!==PRECISION_REVISION||s.tenantId!==tenantId||!s.root.startsWith(`${ctx.user.id}/precision/${tenantId}/`))throw new EdgeAccessError(403,'Preview belongs to another workspace');
  const bytes=await edgeDownload(ctx.admin,s.inputBucket,s.inputPath);if(await edgeHash(bytes)!==s.inputHash)throw new EdgeAccessError(409,'Preview input changed');
  const source=decodeEdgeRaster(bytes);if(source.width!==s.width||source.height!==s.height)throw new EdgeAccessError(409,'Preview geometry changed');
- const correction=renderOutline(source,body.points),png=encode({...correction.cutout,channels:4,depth:8});
+ const chosen=resolvePrecisionOutline(body,source.width,source.height),correction=renderOutline(source,chosen.points),png=encode({...correction.cutout,channels:4,depth:8});
  const correctionHash=await edgeHash(new TextEncoder().encode(JSON.stringify(correction.points))),path=s.root+'/'+correctionHash+'.png';
  await edgePut(ctx.admin,bucket,path,png,'image/png');
- const id=await record(ctx,saveAction,{...s,previewId:body.previewId,points:correction.points,cutoutPath:path,cutoutHash:await edgeHash(png),bounds:correction.bounds,foreground:correction.foreground,humanConfirmed:true,trainingEligible:false});
+ const id=await record(ctx,saveAction,{...s,previewId:body.previewId,points:correction.points,...chosen.evidence,cutoutPath:path,cutoutHash:await edgeHash(png),bounds:correction.bounds,foreground:correction.foreground,humanConfirmed:true,trainingEligible:false});
  return {correctionId:id,transparentUrl:await signedEdge(ctx.admin,bucket,path),sourceHash:s.sourceHash,inputMode:s.inputMode,trainingEligible:false};
 }

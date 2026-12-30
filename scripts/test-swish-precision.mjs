@@ -45,3 +45,33 @@ test('genuine self-intersection still fails without rounding or changing the bou
  const trace=record([point(.2,.2),point(.8,.8),point(.8,.2),point(.2,.8),point(.2,.2)]);
  assert.equal(trace.closed,true);assert.throws(()=>validateOutline(trace.points),/crosses itself/);
 });
+
+import {fitPrecisionEllipse,resolvePrecisionOutline} from '../supabase/functions/_shared/swishPrecisionEllipse.ts';
+const ellipse=(w,h,cx,cy,a,b,rotation,n=180,noise=0)=>Array.from({length:n},(_,i)=>{const t=i*2*Math.PI/n,j=1+noise*Math.sin(t*13),u=a*j*Math.cos(t),v=b*j*Math.sin(t);return point((cx+Math.cos(rotation)*u-Math.sin(rotation)*v)/w,(cy+Math.sin(rotation)*u+Math.cos(rotation)*v)/h);});
+test('noisy rotated oval becomes one smooth 360-point ellipse without moving the true centre',()=>{
+ const w=1200,h=800,raw=ellipse(w,h,590,410,280,175,.38,179,.022),before=JSON.stringify(raw),fit=fitPrecisionEllipse(raw,w,h);assert.equal(fit.points.length,360);assert.equal(JSON.stringify(raw),before);assert.doesNotThrow(()=>validateOutline(fit.points));assert.ok(fit.rmsDeviation<.025);
+ const center=fit.points.reduce((s,p)=>({x:s.x+p.x*w/360,y:s.y+p.y*h/360}),{x:0,y:0});assert.ok(Math.hypot(center.x-590,center.y-410)<1.5);
+ const angle=.38;for(const p of fit.points){const x=p.x*w-590,y=p.y*h-410,u=Math.cos(angle)*x+Math.sin(angle)*y,v=-Math.sin(angle)*x+Math.cos(angle)*y;assert.ok(Math.abs(Math.hypot(u/280,v/175)-1)<.025);}
+});
+test('ellipse uses real photo aspect ratio; a circle stays circular in a non-square source',()=>{
+ const w=1000,h=600,raw=ellipse(w,h,480,300,190,190,0),fit=fitPrecisionEllipse(raw,w,h);
+ const xs=fit.points.map(p=>p.x*w),ys=fit.points.map(p=>p.y*h),dw=Math.max(...xs)-Math.min(...xs),dh=Math.max(...ys)-Math.min(...ys);
+ assert.ok(Math.abs(dw-dh)<.1);assert.ok(Math.abs(dw-380)<.3);
+});
+test('ellipse fit is deterministic and is not silently applied to the original trace',()=>{
+ const w=900,h=900,raw=ellipse(w,h,460,430,270,220,.9,180,.012),fit=fitPrecisionEllipse(raw,w,h);
+ assert.deepEqual(resolvePrecisionOutline({points:raw},w,h).evidence,{traceMode:'freehand'});
+ const resolved=resolvePrecisionOutline({points:fit.points,traceMode:'ellipse',drawnPoints:fit.drawnPoints},w,h);
+ assert.deepEqual(resolved.points,fit.points);assert.equal(resolved.evidence.traceMode,'ellipse');assert.deepEqual(resolved.evidence.drawnPoints,fit.drawnPoints);
+ const wrong=fit.points.map(p=>({...p,x:p.x+.01}));assert.throws(()=>resolvePrecisionOutline({points:wrong,traceMode:'ellipse',drawnPoints:fit.drawnPoints},w,h),/differs/);
+});
+test('rejects a crossing, an insufficient trace, or a strongly non-elliptical outline',()=>{
+ assert.throws(()=>fitPrecisionEllipse([point(.2,.2),point(.8,.8),point(.8,.2),point(.2,.8)],800,800));
+ assert.throws(()=>fitPrecisionEllipse(box,800,800),/eight/);
+ const jagged=ellipse(800,800,400,400,220,220,0,180,.48);assert.throws(()=>fitPrecisionEllipse(jagged,800,800));
+});
+test('ellipse fit cannot silently clip an out-of-frame result',()=>{
+ // An oval estimated from an extremely clipped contour may not fit within the original photo.
+ const leftClipped=ellipse(1000,800,170,400,260,230,0,180).map(p=>point(Math.max(.02,p.x),p.y));
+ assert.throws(()=>fitPrecisionEllipse(leftClipped,1000,800));
+});
