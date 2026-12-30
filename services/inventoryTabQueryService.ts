@@ -30,7 +30,7 @@ export async function loadInventoryTab(tenantId:string,nicheId:string,tab:Invent
   for(let offset=0;offset<50000;offset+=size) {
     const { data,error }=await backendRead(`inventory-tab-page:${tenantId}:${nicheId}:${tab}:${offset}`, signal => getSupabaseClient().from('swish_inventory_tab_rows').select('*')
       .eq('tenant_id',tenantId).eq('inventory_tab',tab).in('specialist_id',specialists)
-      .order('sort_at',{ ascending:false }).order('item_id',{ ascending:true }).range(offset,offset+size-1).abortSignal(signal));
+      .order('sort_at',{ ascending:false }).order('item_id',{ ascending:true }).range(offset,offset+size-1).abortSignal(signal), 'background');
     if(error) return { rows:[],error:error.message };
     rows.push(...(data ?? []).map(mapProjectedInventory));
     if((data?.length ?? 0)<size) return { rows,error:null };

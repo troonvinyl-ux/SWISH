@@ -196,7 +196,7 @@ export async function listItems(
   const requestedNiches=[...new Set(requestedSpecialists.map(resolveProductionNiche))];
   for(const niche of requestedNiches) {
     if (!niche) return { items:[],error:'Registered inventory specialist required.' };
-    const { data:allowed,error:authorizationError }=await backendRead(`inventory-access:${tenantId}:${niche}`, signal => supabase.rpc('swish_can_access_niche',{ p_tenant_id:tenantId,p_niche_id:niche }).abortSignal(signal));
+    const { data:allowed,error:authorizationError }=await backendRead(`inventory-access:${tenantId}:${niche}`, signal => supabase.rpc('swish_can_access_niche',{ p_tenant_id:tenantId,p_niche_id:niche }).abortSignal(signal), 'access');
     if(authorizationError || allowed !== true) return { items:[],error:authorizationError?.message ?? 'Verified paid access is required for this inventory niche. Refresh your subscription after checkout.' };
   }
   let query = supabase
@@ -245,7 +245,7 @@ export async function listItems(
   const items: Item[] = [];
   const pageSize = 200;
   for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await backendRead(`items-page:${tenantId}:${JSON.stringify(filter)}:${offset}`, signal => query.range(offset, offset + pageSize - 1).abortSignal(signal));
+    const { data, error } = await backendRead(`items-page:${tenantId}:${JSON.stringify(filter)}:${offset}`, signal => query.range(offset, offset + pageSize - 1).abortSignal(signal), 'background');
     if (error) return { items: [], error: `Inventory read failed: ${error.message}` };
     items.push(...(data ?? []).map(mapItem));
     if ((data?.length ?? 0) < pageSize) return { items, error: null };

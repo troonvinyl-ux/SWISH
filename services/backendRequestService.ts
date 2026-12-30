@@ -9,6 +9,7 @@ const failures = new Map<string, { until: number; attempts: number; message: str
 const clients = new WeakMap<object, number>();
 let clientNumber = 0;
 let active = 0;
+let activeBackground = 0;
 interface Job { priority: number; start: () => void; expired: () => boolean }
 const queue: Job[] = [];
 
@@ -26,8 +27,16 @@ export function backendDataScope(): Promise<string> { return readScope(); }
 function pump() {
   queue.sort((a, b) => a.priority - b.priority);
   while (active < 2 && queue.length) {
-    const job = queue.shift()!;
-    if (!job.expired()) { active++; job.start(); }
+    // Bulk hydration must never occupy both connections. Keep a slot available
+    // for a foreground summary or fresh account/entitlement verification.
+    const index = queue.findIndex(job => job.priority !== priorities.background || activeBackground === 0);
+    if (index < 0) break;
+    const [job] = queue.splice(index, 1);
+    if (!job.expired()) {
+      active++;
+      if (job.priority === priorities.background) activeBackground++;
+      job.start();
+    }
   }
 }
 export function backendReadsBusy(): boolean { return active > 0 || queue.length > 0; }
@@ -50,7 +59,7 @@ async function shareScopedRequest<T>(scope: string, key: string, operation: () =
 }
 
 /** Bounded READ/RPC only. Every PostgREST caller must pass the signal to abortSignal().
- * No automatic retries, no mutation replay. Queue waits count toward the deadline.
+ * No automatic retries or mutation replay. Queue wait and dispatched read have separate bounded deadlines.
  * HTTP abort cannot guarantee SQL cancellation on OnSpace: server statement_timeout is still required.
  */
 export async function backendRead<T>(key: string, operation: (signal: AbortSignal) => PromiseLike<T>, priority: ReadPriority = 'foreground', timeoutMs = 12000): Promise<T> {
@@ -64,17 +73,21 @@ export async function backendRead<T>(key: string, operation: (signal: AbortSigna
       const controller = new AbortController();
       let finished = false;
       let started = false;
+      let timer: ReturnType<typeof setTimeout>;
       const settle = (error?: Error, value?: T) => {
         if (finished) return;
         finished = true; clearTimeout(timer);
         recordPerformance('database_read', Date.now() - measuredStart, error ? 'failure' : 'success');
-        if (started) active--;
-        else { const index = queue.indexOf(job); if (index >= 0) queue.splice(index, 1); }
+        if (started) {
+          active--;
+          if (priority === 'background') activeBackground--;
+        } else { const index = queue.indexOf(job); if (index >= 0) queue.splice(index, 1); }
         if (error) {
-          if (isBackendUnavailable(error.message)) {
+          // Queue saturation is local contention, not a failed backend request.
+          if (started && isBackendUnavailable(error.message)) {
             const attempts = Math.min(4, (failure?.attempts ?? 0) + 1);
             failures.set(scopedKey, { attempts, until: Date.now() + Math.min(60000, 5000 * 2 ** (attempts - 1)), message: error.message });
-          } else failures.delete(scopedKey);
+          } else if (started) failures.delete(scopedKey);
           reject(error);
         } else { failures.delete(scopedKey); resolve(value as T); }
         // Bound the failure registry without retaining successful results or access grants.
@@ -85,6 +98,11 @@ export async function backendRead<T>(key: string, operation: (signal: AbortSigna
         priority: priorities[priority], expired: () => finished,
         start: () => {
           started = true;
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            controller.abort();
+            settle(new Error('Backend request timed out. Wait briefly before retrying; no authorization decision was returned.'));
+          }, timeoutMs);
           void Promise.resolve().then(async () => {
             // A queued RPC must never run under a replacement login. In particular,
             // module activation uses this governor; post-response checks alone are too late.
@@ -108,9 +126,9 @@ export async function backendRead<T>(key: string, operation: (signal: AbortSigna
           }).catch(cause => settle(cause instanceof Error ? cause : new Error('Backend read failed')));
         },
       };
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         controller.abort();
-        settle(new Error('Backend request timed out. Wait briefly before retrying; no authorization decision was returned.'));
+        settle(new Error('Backend request queue timed out before dispatch. Retry shortly; no authorization decision was returned.'));
       }, timeoutMs);
       queue.push(job); pump();
     });

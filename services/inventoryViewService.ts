@@ -27,7 +27,7 @@ export async function loadInventoryView(tenantId:string,nicheId:string):Promise<
    if(retained)return {...retained,canonicalCounts};
    const rows:InventoryViewItem[]=[];
    for(let offset=0;offset<50000;offset+=200){
-    const page=await backendRead(`canonical-items:${tenantId}:${canonicalNiche}:${offset}`,signal=>getSupabaseClient().from('swish_inventory_canonical_rows').select('*').eq('tenant_id',tenantId).in('specialist_id',specialists).order('sort_at',{ascending:false}).order('item_id',{ascending:true}).range(offset,offset+199).abortSignal(signal));
+    const page=await backendRead(`canonical-items:${tenantId}:${canonicalNiche}:${offset}`,signal=>getSupabaseClient().from('swish_inventory_canonical_rows').select('*').eq('tenant_id',tenantId).in('specialist_id',specialists).order('sort_at',{ascending:false}).order('item_id',{ascending:true}).range(offset,offset+199).abortSignal(signal),'background');
     if(page.error)throw new Error(page.error.message);
     for(const raw of page.data??[]){if(!['stock','draft','live','sold','archived'].includes(raw.inventory_tab))throw new Error('Canonical item state was not confirmed.');rows.push({...mapProjectedInventory(raw),inventoryTab:raw.inventory_tab});}
     if((page.data?.length??0)<200){

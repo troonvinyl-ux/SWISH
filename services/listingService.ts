@@ -341,7 +341,7 @@ export async function getAllListings(
 
   const data: any[] = [];
   for (let offset = 0; ; offset += 200) {
-    const page = await backendRead(`listings-page:${tenantId}:${statusFilter}:${JSON.stringify(specialistIds)}:${offset}`, signal => query.range(offset, offset + 199).abortSignal(signal));
+    const page = await backendRead(`listings-page:${tenantId}:${statusFilter}:${JSON.stringify(specialistIds)}:${offset}`, signal => query.range(offset, offset + 199).abortSignal(signal), 'background');
     if (page.error) return { listings: [], error: `Listing relationships unavailable: ${page.error.message}` };
     data.push(...(page.data ?? []));
     if ((page.data?.length ?? 0) < 200) break;
