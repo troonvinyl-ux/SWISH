@@ -28,6 +28,15 @@ Deno.test('owner-only adaptive route: archived bytes, paired evidence, stale rev
  const ran:any=await handleAdaptiveLab(ctx,{route:'adaptive_run',fixtureId,attachmentId});assert(ran.slot.run.status==='ready','Expected paired output: '+JSON.stringify(ran));
  const runId=ran.slot.run.id;assert(await edgeHash(files.get('swish-edge-originals/original.png')!)===hash,'Original changed');
  const detail:any=await handleAdaptiveLab(ctx,{route:'adaptive_detail',fixtureId});assert(detail.result.baselineUrl&&detail.result.adaptiveUrl,'Missing private previews');assert(detail.result.sourceUnchanged===true,'No original hash evidence');
+ const points=[{x:.23,y:.23},{x:.77,y:.23},{x:.77,y:.77},{x:.23,y:.77}];
+ await rejects(()=>handleAdaptiveLab(ctx,{route:'adaptive_trace',fixtureId,attachmentId,runId:'wrong',points,confirm:true}),409);
+ await rejects(()=>handleAdaptiveLab({...ctx,isOwner:false},{route:'adaptive_trace',fixtureId,attachmentId,runId,points,confirm:true}),403);
+ const trace:any=await handleAdaptiveLab(ctx,{route:'adaptive_trace',fixtureId,attachmentId,runId,points,confirm:true});
+ assert(trace.transparentUrl&&trace.productionMutation===false,'Trace did not save separate evidence');
+ const traced:any=await handleAdaptiveLab(ctx,{route:'adaptive_detail',fixtureId});
+ assert(traced.result.correctedUrl===trace.transparentUrl&&traced.review===null,'Correction was not kept separate from approval');
+ const evidence=events.find(e=>e.action==='adaptive_lab_trace_v1').after_state;
+ assert(evidence.trainingEligible===false&&evidence.sourceHash===hash&&evidence.runId===runId,'Trace provenance missing');
  assert(((await handleAdaptiveLab(ctx,{route:'adaptive_run',fixtureId,attachmentId})) as any).cached,'Resume repeated work');
  await rejects(()=>handleAdaptiveLab(ctx,{route:'adaptive_review',fixtureId,attachmentId,runId:'wrong',verdict:'approve',confirmRim:true}),409);
  await rejects(()=>handleAdaptiveLab(ctx,{route:'adaptive_review',fixtureId,attachmentId,runId,verdict:'approve'}),400);
@@ -58,3 +67,4 @@ Deno.test('owner-only adaptive route: archived bytes, paired evidence, stale rev
  await rejects(()=>handleAdaptiveLab(ctx,{route:'adaptive_review',fixtureId,attachmentId:attachment.id,runId:mixedRun.slot.run.id,verdict:'approve',confirmRim:true}),409);
  assert(writes.every(t=>t==='swish_edge_events'),'Production database write occurred');
 });
+

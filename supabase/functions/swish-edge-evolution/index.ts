@@ -17,7 +17,7 @@ Deno.serve(async req=>{
  try{
   const ctx=await authorizeEdge(req,true),body=await readEdgeBody(req,3_100_000),db=ctx.admin;
   if(body.route!=='preview_parameters'&&JSON.stringify(body).length>96_000)throw new EdgeAccessError(413,'Request exceeds the normal operation limit');
-  if(['adaptive_overview','adaptive_detail','adaptive_run','adaptive_review'].includes(body.route)){
+  if(['adaptive_overview','adaptive_detail','adaptive_run','adaptive_review','adaptive_trace'].includes(body.route)){
    const {handleAdaptiveLab}=await import('../_shared/swishEdgeAdaptiveRoutes.ts');
    return edgeJson(await handleAdaptiveLab(ctx,body));
   }

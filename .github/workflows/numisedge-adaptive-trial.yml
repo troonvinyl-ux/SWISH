@@ -6,6 +6,9 @@ on:
     paths:
       - 'scripts/numisedge/**'
       - 'supabase/functions/_shared/swishEdgeAdaptive*.ts'
+      - 'supabase/functions/_shared/swishPrecision*.ts'
+      - 'scripts/test-swish-precision.mjs'
+      - 'supabase/functions/swish-edge-remove-background/index.ts'
       - 'supabase/functions/swish-edge-evolution/index.ts'
       - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
       - 'components/feature/AdaptiveBenchmarkPanel.tsx'
@@ -16,6 +19,9 @@ on:
     paths:
       - 'scripts/numisedge/**'
       - 'supabase/functions/_shared/swishEdgeAdaptive*.ts'
+      - 'supabase/functions/_shared/swishPrecision*.ts'
+      - 'scripts/test-swish-precision.mjs'
+      - 'supabase/functions/swish-edge-remove-background/index.ts'
       - 'supabase/functions/swish-edge-evolution/index.ts'
       - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
       - 'components/feature/AdaptiveBenchmarkPanel.tsx'
@@ -33,9 +39,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: node --experimental-strip-types --test scripts/test-swish-precision.mjs
       - run: node scripts/benchmark-numisedge-adaptive.mjs
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check supabase/functions/_shared/swishEdgeAdaptiveRoutes.ts supabase/functions/swish-edge-evolution/index.ts
+      - run: deno check supabase/functions/_shared/swishEdgeAdaptiveRoutes.ts supabase/functions/_shared/swishPrecisionRoutes.ts supabase/functions/swish-edge-evolution/index.ts
       - run: deno test supabase/tests/swish_edge_adaptive_lab.test.ts
+

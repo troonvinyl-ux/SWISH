@@ -5,6 +5,7 @@ import {EdgeAccessError} from './swishEdgeAuthorization.ts';
 import {compiledEdgeAvailable,decodeEdgeRaster,edgeBuildHashes,edgeHash} from './swishEdgeEngine.ts';
 import {edgeDownload,edgePut,signedEdge} from './swishEdgeStorage.ts';
 import {ADAPTIVE_REVISION,compareAdaptivePhoto} from './swishEdgeAdaptiveComparison.ts';
+import {renderOutline,PRECISION_REVISION} from './swishPrecisionGeometry.ts';
 const required=Array.from({length:8},(_,i)=>['obverse','reverse'].map(face=>`coin-${String(i+1).padStart(2,'0')}-${face}`)).flat();
 const slotPattern=/^(coin-0[1-8]-(obverse|reverse)|supplement-[a-z0-9_-]{1,40})$/;
 const runAction='adaptive_lab_run_v1',reviewAction='adaptive_lab_review_v1';
@@ -27,7 +28,9 @@ async function detail(ctx:any,s:Awaited<ReturnType<typeof slot>>){
  const out=publicSlot(s),originalUrl=await signedEdge(ctx.admin,'swish-edge-originals',s.photo?.original_path??null),r=s.run;
  if(!r)return {...out,originalUrl,result:null};
  const [baselineUrl,adaptiveUrl]=await Promise.all([signedEdge(ctx.admin,'swish-edge-experiments',r.baseline?.path??null),signedEdge(ctx.admin,'swish-edge-experiments',r.adaptive?.path??null)]);
- return {...out,originalUrl,result:{...r,baselineUrl,adaptiveUrl,reviewNotes:s.review?.notes??null}};
+ const traces=check(await ctx.admin.from('swish_edge_events').select('after_state').eq('actor_id',ctx.user.id).eq('action','adaptive_lab_trace_v1').contains('after_state',{runId:r.id,attachmentId:s.attachmentId,sourceHash:s.photo.source_sha256}).order('created_at',{ascending:false}).limit(1),'Adaptive trace read failed');
+ const correctedUrl=await signedEdge(ctx.admin,'swish-edge-experiments',traces[0]?.after_state?.path??null);
+ return {...out,originalUrl,result:{...r,baselineUrl,adaptiveUrl,correctedUrl,reviewNotes:s.review?.notes??null}};
 }
 async function saveEvent(ctx:any,action:string,data:unknown){
  return check(await ctx.admin.from('swish_edge_events').insert({actor_id:ctx.user.id,action,after_state:data,reason:'Owner adaptive photographic experiment; production unchanged'}).select('id').single(),'Adaptive evidence persistence failed');
@@ -49,6 +52,19 @@ export async function handleAdaptiveLab(ctx:any,body:Record<string,any>){
  if(body.route==='adaptive_detail')return detail(ctx,s);
  if(!s.photo||!s.attachmentId||body.attachmentId!==s.attachmentId)throw new EdgeAccessError(409,'Original missing or changed. Refresh the benchmark first.');
  const key={revision:ADAPTIVE_REVISION,buildHash,fixtureId:s.fixtureId,attachmentId:s.attachmentId,sourceHash:s.photo.source_sha256};
+ if(body.route==='adaptive_trace'){
+  if(!s.run||body.runId!==s.run.id||body.confirm!==true)throw new EdgeAccessError(409,'Current adaptive result and explicit rim confirmation required');
+  const budget=await db.rpc('swish_edge_reserve',{p_user_id:ctx.user.id});if(budget.error||budget.data!==true)throw new EdgeAccessError(429,'Experiment minute budget reached');
+  const bytes=await edgeDownload(db,'swish-edge-originals',s.photo.original_path);
+  if(await edgeHash(bytes)!==key.sourceHash)throw new EdgeAccessError(409,'Archived original hash differs');
+  const source=decodeEdgeRaster(bytes);
+  if(source.width!==s.run.sourceWidth||source.height!==s.run.sourceHeight)throw new EdgeAccessError(409,'Run source geometry unavailable');
+  const output=renderOutline(source,body.points),png=pngEncode({...output.cutout,channels:4,depth:8});
+  const path=`${ctx.user.id}/adaptive/${ADAPTIVE_REVISION}/${s.photo.id}/${crypto.randomUUID()}/corrected.png`;
+  await edgePut(db,'swish-edge-experiments',path,png,'image/png');
+  const event=await saveEvent(ctx,'adaptive_lab_trace_v1',{...key,runId:s.run.id,precisionRevision:PRECISION_REVISION,points:output.points,path,cutoutHash:await edgeHash(png),bounds:output.bounds,foreground:output.foreground,humanConfirmed:true,trainingEligible:false});
+  return {id:event.id,transparentUrl:await signedEdge(db,'swish-edge-experiments',path),productionMutation:false};
+ }
  if(body.route==='adaptive_review'){
   if(!s.run||body.runId!==s.run.id||!['approve','reject'].includes(body.verdict))throw new EdgeAccessError(409,'Current saved result and verdict required');
   if(body.verdict==='approve'&&(s.run.status!=='ready'||s.run.baseline?.status!=='ready'||s.run.adaptive?.status!=='ready'))throw new EdgeAccessError(409,'Both cutouts must be ready before visual approval');
@@ -64,7 +80,7 @@ export async function handleAdaptiveLab(ctx:any,body:Record<string,any>){
  try{
   const bytes=await edgeDownload(db,'swish-edge-originals',s.photo.original_path);
   if(await edgeHash(bytes)!==key.sourceHash)throw new Error('Archived original hash mismatch');
-  const source=decodeEdgeRaster(bytes),hash=await edgeHash(new Uint8Array(source.data));
+  const source=decodeEdgeRaster(bytes);data.sourceWidth=source.width;data.sourceHeight=source.height;const hash=await edgeHash(new Uint8Array(source.data));
   const comparison=compareAdaptivePhoto(source);
   if(await edgeHash(new Uint8Array(source.data))!==hash)throw new Error('Original raster changed during processing');
   const persist=async (name:string,out:typeof comparison.baseline)=>{

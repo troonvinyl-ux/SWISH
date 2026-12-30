@@ -11,6 +11,7 @@ Deno.serve(async req=>{
  const started=performance.now();let ctx:any,photo:any,versionId:string|undefined;
  try{
   ctx=await authorizeEdge(req);const body=await readEdgeBody(req);
+  if(body.route==='precision_prepare'||body.route==='precision_save'){const {handlePrecisionRoute}=await import('../_shared/swishPrecisionRoutes.ts');return edgeJson(await handlePrecisionRoute(ctx,body));}
   const control=await ctx.admin.from('swish_edge_control').select('*').eq('id',true).single();if(control.error)throw new EdgeAccessError(503,'Engine registry unavailable');
   if(body.route==='status')return edgeJson({enabled:control.data.enabled&&compiledEdgeAvailable(),versionId:control.data.production_id,sourceRevision:EDGE_SOURCE_REVISION,built:compiledEdgeAvailable(),buildHashes:edgeBuildHashes()});
   if(!control.data.enabled||!compiledEdgeAvailable())throw new EdgeAccessError(409,'Production Pixel Hoover is not activated; original retained');
