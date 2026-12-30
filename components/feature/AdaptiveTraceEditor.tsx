@@ -1,21 +1,26 @@
 import {useRef,useState} from 'react';
-import {View,Text,Pressable,StyleSheet,Modal,ScrollView} from 'react-native';
-import {Image} from 'expo-image';
-import Svg,{Polyline} from 'react-native-svg';
+import {View,Text,Pressable,StyleSheet,Modal} from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
 import {Colors} from '@/constants/theme';
-type Point={x:number;y:number};
-export default function AdaptiveTraceEditor({uri,width,height,onSave,disabled}:{uri:string;width:number;height:number;onSave:(points:Point[])=>Promise<void>;disabled:boolean}){
- const [open,setOpen]=useState(false),[points,setPoints]=useState<Point[]>([]),[size,setSize]=useState({width:1,height:1}),[saving,setSaving]=useState(false),[error,setError]=useState('');
- const trace=useRef<Point[]>([]);
- const add=(x:number,y:number)=>{const p={x:x/size.width,y:y/size.height},last=trace.current[trace.current.length-1];if(p.x<=0||p.y<=0||p.x>=1||p.y>=1||trace.current.length>=2000||last&&Math.hypot(p.x-last.x,p.y-last.y)<.001)return;trace.current=[...trace.current,p];setPoints(trace.current);};
- const clear=()=>{trace.current=[];setPoints([]);};
+import PrecisionTraceSurface,{type TraceSurfaceResult} from './PrecisionTraceSurface';
+import type {TracePoint} from '@/shared/coinPrecisionTrace';
+const blank:TraceSurfaceResult={points:[],closed:false,valid:false};
+export default function AdaptiveTraceEditor({uri,width,height,onSave,disabled}:{uri:string;width:number;height:number;onSave:(points:TracePoint[])=>Promise<void>;disabled:boolean}){
+ const [open,setOpen]=useState(false),[trace,setTrace]=useState<TraceSurfaceResult>(blank),[reset,setReset]=useState(0),[undo,setUndo]=useState(0),[saving,setSaving]=useState(false),[error,setError]=useState('');
+ const locking=useRef(false);
+ const clear=()=>{setTrace(blank);setReset(v=>v+1);setError('');};
+ const close=()=>{if(!locking.current)setOpen(false);};
+ const save=async()=>{if(locking.current||!trace.closed||!trace.valid)return;locking.current=true;setSaving(true);setError('');try{await onSave(trace.points);setOpen(false);}catch(e){setError(e instanceof Error?e.message:'Correction failed');}finally{locking.current=false;setSaving(false);}};
  const button=(label:string,action:()=>void,locked=false)=><Pressable style={[s.button,locked&&{opacity:.4}]} disabled={locked} accessibilityRole="button" onPress={action}><Text style={s.text}>{label}</Text></Pressable>;
- return <View>{button('Redraw actual rim with S Pen',()=>{clear();setError('');setOpen(true);},disabled)}
- <Modal visible={open} animationType="slide" onRequestClose={()=>{if(!saving)setOpen(false);}}><ScrollView style={{flex:1,backgroundColor:Colors.background}} contentContainerStyle={{padding:20,paddingTop:45,gap:10}}>
- {button('Close',()=>setOpen(false),saving)}<Text style={s.text}>Trace the complete outer rim on the original. This creates separate human-corrected evidence and does not approve or promote the candidate.</Text>
- <View onLayout={e=>setSize(e.nativeEvent.layout)} style={{width:'100%',aspectRatio:width/height,backgroundColor:'#222'}} onStartShouldSetResponder={()=>!saving} onMoveShouldSetResponder={()=>!saving} onResponderGrant={e=>add(e.nativeEvent.locationX,e.nativeEvent.locationY)} onResponderMove={e=>add(e.nativeEvent.locationX,e.nativeEvent.locationY)} onResponderRelease={e=>add(e.nativeEvent.locationX,e.nativeEvent.locationY)} onResponderTerminationRequest={()=>false}><View pointerEvents="none" style={StyleSheet.absoluteFill}><Image source={{uri}} contentFit="fill" style={StyleSheet.absoluteFill}/><Svg width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none"><Polyline points={points.map(p=>p.x*1000+','+p.y*1000).join(' ')} stroke="#35eb7a" strokeWidth={4} fill="none"/></Svg></View></View>
- {button('Clear / redraw',clear,saving)}{button(saving?'Saving…':'Confirm corrected outline',()=>{setSaving(true);setError('');void onSave(points).then(()=>setOpen(false)).catch(e=>setError(e instanceof Error?e.message:'Correction failed')).finally(()=>setSaving(false));},saving||points.length<3)}
- {error&&<Text style={s.text} accessibilityRole="alert">{error}</Text>}
- </ScrollView></Modal></View>;
+ return <View>{button('Redraw actual rim with S Pen',()=>{clear();setOpen(true);},disabled)}
+ <Modal visible={open} animationType="slide" onRequestClose={close}>
+  <SafeAreaView style={s.modal}>
+   <View style={s.header}><Text style={s.heading}>Redraw actual coin rim</Text>{button('Close',close,saving)}</View>
+   <Text style={s.text}>Start on the rim and trace back to the green starting dot. Lift the pen when the line closes.</Text>
+   {open?<PrecisionTraceSurface uri={uri} width={width} height={height} disabled={saving} resetKey={reset} undoKey={undo} onChange={setTrace}/>:null}
+   <View style={s.actions}>{button('Undo',()=>{setUndo(v=>v+1);setError('');},saving||!trace.points.length)}{button('Clear / redraw',clear,saving||!trace.points.length)}{button(saving?'Saving…':'Confirm corrected outline',()=>void save(),saving||!trace.closed||!trace.valid)}</View>
+   {error&&<Text accessibilityRole="alert" style={[s.text,{color:Colors.warning}]}>{error}</Text>}
+  </SafeAreaView>
+ </Modal></View>;
 }
-const s=StyleSheet.create({text:{color:Colors.textPrimary,fontSize:16,lineHeight:25},button:{minHeight:48,padding:10,borderWidth:1,borderColor:Colors.surfaceBorder,backgroundColor:Colors.surface,borderRadius:8,justifyContent:'center'}});
+const s=StyleSheet.create({modal:{flex:1,backgroundColor:Colors.background,padding:12,gap:8},header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},heading:{flex:1,fontWeight:'700',fontSize:20,color:Colors.textPrimary},text:{color:Colors.textPrimary,fontSize:14,lineHeight:21},button:{minHeight:48,padding:10,borderWidth:1,borderColor:Colors.surfaceBorder,backgroundColor:Colors.surface,borderRadius:8,justifyContent:'center'},actions:{flexDirection:'row',flexWrap:'wrap',gap:8,justifyContent:'space-between'}});

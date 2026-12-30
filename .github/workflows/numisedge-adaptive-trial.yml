@@ -12,6 +12,10 @@ on:
       - 'supabase/functions/swish-edge-evolution/index.ts'
       - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
       - 'components/feature/AdaptiveBenchmarkPanel.tsx'
+      - 'components/feature/AdaptiveTraceEditor.tsx'
+      - 'components/feature/PrecisionTraceSurface.tsx'
+      - 'components/feature/CoinPrecisionTools.tsx'
+      - 'shared/coinPrecisionTrace.ts'
       - 'components/feature/EdgeEvolutionPanel.tsx'
       - 'scripts/benchmark-numisedge-adaptive.mjs'
       - '.github/workflows/numisedge-adaptive-trial.yml'
@@ -25,6 +29,10 @@ on:
       - 'supabase/functions/swish-edge-evolution/index.ts'
       - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
       - 'components/feature/AdaptiveBenchmarkPanel.tsx'
+      - 'components/feature/AdaptiveTraceEditor.tsx'
+      - 'components/feature/PrecisionTraceSurface.tsx'
+      - 'components/feature/CoinPrecisionTools.tsx'
+      - 'shared/coinPrecisionTrace.ts'
       - 'components/feature/EdgeEvolutionPanel.tsx'
       - 'scripts/benchmark-numisedge-adaptive.mjs'
       - '.github/workflows/numisedge-adaptive-trial.yml'
@@ -46,4 +54,5 @@ jobs:
           deno-version: v2.x
       - run: deno check supabase/functions/_shared/swishEdgeAdaptiveRoutes.ts supabase/functions/_shared/swishPrecisionRoutes.ts supabase/functions/swish-edge-evolution/index.ts
       - run: deno test supabase/tests/swish_edge_adaptive_lab.test.ts
+
 
