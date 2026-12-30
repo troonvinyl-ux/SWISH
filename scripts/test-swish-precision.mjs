@@ -75,3 +75,26 @@ test('ellipse fit cannot silently clip an out-of-frame result',()=>{
  const leftClipped=ellipse(1000,800,170,400,260,230,0,180).map(p=>point(Math.max(.02,p.x),p.y));
  assert.throws(()=>fitPrecisionEllipse(leftClipped,1000,800));
 });
+
+import {scoreRenderedRim} from '../supabase/functions/_shared/swishEdgeAdaptiveScore.ts';
+function projectedFixture(w,h,bounds,predicate){
+ const source=raster(w,h),raw=Math.max(bounds.right-bounds.left,bounds.bottom-bounds.top)+32,scale=Math.min(1,512/raw),size=Math.round(raw*scale),ox=raw/2-(bounds.left+bounds.right)/2,oy=raw/2-(bounds.top+bounds.bottom)/2;
+ const output={width:size,height:size,data:new Uint8ClampedArray(size*size*4)};
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+  const sx=Math.round(x/scale-ox),sy=Math.round(y/scale-oy);if(sx>=0&&sy>=0&&sx<w&&sy<h&&predicate(sx,sy))output.data.set(source.data.subarray((sy*w+sx)*4,(sy*w+sx)*4+4),(y*size+x)*4);
+ }
+ return {source,output};
+}
+test('source-coordinate score detects missed coin AND retained background, exact for half-pixel offset',()=>{
+ const bounds={left:10,top:10,right:41,bottom:40},expected=(x,y)=>x>=10&&x<40&&y>=10&&y<40,pred=(x,y)=>x>=11&&x<41&&y>=10&&y<40;
+ const {source,output}=projectedFixture(60,60,bounds,pred),ref=Uint8Array.from({length:3600},(_,i)=>Number(expected(i%60,Math.floor(i/60))));
+ const score=scoreRenderedRim(source,ref,output,bounds);
+ assert.equal(score.referencePixels,900);assert.equal(score.coinPixelsLost,30);assert.equal(score.backgroundPixelsRetained,30);assert.equal(score.maskOverlap,870/930);assert.equal(score.estimated,false);
+});
+test('large source comparison is explicitly an estimate; mapping validates original RGB',()=>{
+ const bounds={left:80,top:80,right:690,bottom:670},pred=(x,y)=>x>=80&&x<690&&y>=80&&y<670;
+ const {source,output}=projectedFixture(800,750,bounds,pred),ref=Uint8Array.from({length:800*750},(_,i)=>Number(pred(i%800,Math.floor(i/800))));
+ const score=scoreRenderedRim(source,ref,output,bounds);assert.equal(score.estimated,true);assert.ok(score.maskOverlap>.99);
+ const i=output.data.findIndex((v,i)=>i%4===3&&v===255);output.data[i-1]^=255;
+ assert.throws(()=>scoreRenderedRim(source,ref,output,bounds),/original RGB/);
+});

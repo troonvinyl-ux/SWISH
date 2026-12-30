@@ -8,9 +8,19 @@ import {Colors,Spacing,Radius,Typography} from '@/constants/theme';
 
 type Slot={fixtureId:string;required:boolean;attachmentId:string|null;sourceHash:string|null;run:{id:string;status:string;profile:string|null;appearance:string|null;reason:string|null;baselineStatus:string|null}|null;review:'approve'|'reject'|null};
 type Overview={revision:string;buildHash:string;slots:Slot[];productionId:string;productionEnabled:boolean};
-type Detail=Slot&{originalUrl:string|null;result:null|{proposal?:{profile:string;reason:string;diagnostics:{appearance:string;backgroundSpread:number;chromaSeparation:number;lumaSeparation:number}};baselineUrl:string|null;adaptiveUrl:string|null;correctedUrl?:string|null;sourceWidth?:number;sourceHeight?:number;baseline?:{status:string;ms:number;reason?:string};adaptive?:{status:string;ms:number;reason?:string;rgbVerified?:boolean;method?:'frozen-reference'|'radial'|'blocked';reusedBaseline?:boolean};reason?:string;durationMs:number;reviewNotes?:string}};
+type FaceScore={status:'scored'|'unavailable';reason?:string;referencePixels?:number;coinPixelsLost?:number;backgroundPixelsRetained?:number;coinLossRate?:number;backgroundRetentionRate?:number;maskOverlap?:number;estimated?:boolean};
+type Comparison={referenceMode:string;baseline:FaceScore;adaptive:FaceScore};
+type Detail=Slot&{originalUrl:string|null;result:null|{proposal?:{profile:string;reason:string;diagnostics:{appearance:string;backgroundSpread:number;chromaSeparation:number;lumaSeparation:number}};baselineUrl:string|null;adaptiveUrl:string|null;correctedUrl?:string|null;traceId?:string|null;score?:Comparison|null;sourceWidth?:number;sourceHeight?:number;baseline?:{status:string;ms:number;reason?:string};adaptive?:{status:string;ms:number;reason?:string;rgbVerified?:boolean;method?:'frozen-reference'|'radial'|'blocked';reusedBaseline?:boolean};reason?:string;durationMs:number;reviewNotes?:string}};
 function Button({label,action,disabled=false}:{label:string;action:()=>void;disabled?:boolean}){return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={action} style={({pressed})=>[s.button,(pressed||disabled)&&s.dim]}><Text style={s.link}>{label}</Text></Pressable>;}
 function Photo({label,uri}:{label:string;uri?:string|null}){return <View style={s.cell}><Text style={s.label}>{label}</Text>{uri?<Image source={{uri}} contentFit="contain" style={s.image}/>:<View style={s.empty}><Text style={s.body}>No output</Text></View>}</View>;}
+const pct=(value:number|undefined)=>typeof value==='number'?(100*value).toFixed(2)+'%':'—';
+function ScoreCard({label,score}:{label:string;score:FaceScore}){
+ return <View style={s.cell}><Text style={s.label}>{label}</Text>{score.status==='scored'?<>
+  <Text style={s.body}>Outline agreement: {pct(score.maskOverlap)}{score.estimated?' (est.)':''}</Text>
+  <Text style={s.body}>Coin lost: {score.coinPixelsLost?.toLocaleString()} px ({pct(score.coinLossRate)} of traced coin)</Text>
+  <Text style={s.body}>Background retained: {score.backgroundPixelsRetained?.toLocaleString()} px ({pct(score.backgroundRetentionRate)} of background)</Text>
+ </>:<Text style={s.warning}>Not measured: {score.reason??'No verified output'}</Text>}</View>;
+}
 export function AdaptiveBenchmarkPanel({enabled}:{enabled:boolean}){
  const {user}=useAuth(),{showAlert}=useAlert(),uid=user?.id??'';
  const [opened,setOpened]=useState(false),[overview,setOverview]=useState<Overview|null>(null),[selected,setSelected]=useState(''),[detail,setDetail]=useState<Detail|null>(null),[busy,setBusy]=useState(false),[running,setRunning]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState(''),[notes,setNotes]=useState('');
@@ -49,6 +59,23 @@ export function AdaptiveBenchmarkPanel({enabled}:{enabled:boolean}){
   if(current())await refresh(current,last);
  });
  const retry=()=>void execute(async current=>{if(!detail?.attachmentId)return;await invokeEvolution({route:'adaptive_run',fixtureId:detail.fixtureId,attachmentId:detail.attachmentId,retry:true});if(current())await refresh(current,detail.fixtureId);});
+ const compareSaved=()=>void execute(async current=>{
+  if(!detail?.run||!detail.attachmentId||!detail.result?.traceId)return;
+  await invokeEvolution({route:'adaptive_score',fixtureId:detail.fixtureId,attachmentId:detail.attachmentId,runId:detail.run.id,traceId:detail.result.traceId,retry:Boolean(detail.result.score)});
+  if(current())await loadFace(detail.fixtureId,current);
+ });
+ const addReference=()=>{
+  const target=detail;if(!target?.run||!target.attachmentId||!target.result?.traceId)return;
+  const submit=(silhouette:string)=>void execute(async current=>{
+   await invokeEvolution({route:'adaptive_validation_reference',fixtureId:target.fixtureId,attachmentId:target.attachmentId,runId:target.run!.id,traceId:target.result!.traceId,silhouette,confirmLearning:true});
+   if(current())showAlert('Validation reference saved','Your confirmed mask can now evaluate future experimental parameter settings. It remains held out from training. Production is unchanged.',[{text:'OK'}]);
+  });
+  showAlert('Contribute your confirmed rim','Use your own archived coin photograph and confirmed mask as a held-out validation example. Select its real silhouette, not a forced oval. This does not train or promote a detector.',[
+   {text:'Cancel',style:'cancel'},
+   {text:'Regular',onPress:()=>submit('regular')},
+   {text:'Irregular / other',onPress:()=>showAlert('Silhouette','Choose the actual shape.',[{text:'Irregular',onPress:()=>submit('irregular')},{text:'Hammered',onPress:()=>submit('hammered')},{text:'Clipped / polygonal',onPress:()=>showAlert('Silhouette','Choose the actual shape.',[{text:'Cancel',style:'cancel'},{text:'Clipped',onPress:()=>submit('clipped')},{text:'Polygonal',onPress:()=>submit('polygonal')}])}])}
+  ]);
+ };
  const review=(verdict:'approve'|'reject')=>{
   const target=detail;if(!target?.run||!target.attachmentId)return;
   const submit=()=>void execute(async current=>{await invokeEvolution({route:'adaptive_review',fixtureId:target.fixtureId,attachmentId:target.attachmentId,runId:target.run!.id,verdict,confirmRim:verdict==='approve',notes});if(current())await refresh(current,target.fixtureId);});
@@ -69,9 +96,13 @@ export function AdaptiveBenchmarkPanel({enabled}:{enabled:boolean}){
     {progress?<Text accessibilityLiveRegion="polite" style={s.body}>{progress}</Text>:null}
     <View style={s.row}>{overview.slots.map(x=><Button key={x.fixtureId} label={`${x.fixtureId} · ${x.review==='approve'?'Approved':x.review==='reject'?'Rejected':x.run?.status??(x.attachmentId?'Pending':'Missing')}`} action={()=>void execute(current=>loadFace(x.fixtureId,current))} disabled={busy}/>)}</View>
     {detail?<View style={s.section}><Text style={s.title}>{detail.fixtureId}</Text><View style={s.row}><Photo label="Original" uri={detail.originalUrl}/><Photo label="Frozen production" uri={detail.result?.baselineUrl}/><Photo label={detail.result?.adaptive?.status==='review'?'Adaptive · review only':'Adaptive'} uri={detail.result?.adaptiveUrl}/></View>
-     {detail.result?<><Text style={s.label}>{detail.result.proposal?.diagnostics.appearance??'No appearance result'} · {detail.result.proposal?.profile??detail.run?.status}</Text><Text style={s.body}>{detail.result.proposal?.reason??detail.result.reason}{detail.result.adaptive?.reason?'\n'+detail.result.adaptive.reason:''}{detail.result.baseline?.reason?'\nFrozen detector: '+detail.result.baseline.reason:''}</Text><Text style={s.body}>Frozen: {detail.result.baseline?.ms??'—'} ms · Adaptive: {detail.result.adaptive?.ms??'—'} ms · {detail.result.adaptive?.rgbVerified?'Retained radial RGB verified':detail.result.adaptive?.reusedBaseline?'Frozen reference reused (classification time only)':detail.result.adaptive?.method==='blocked'?'Detector not run: insufficient source evidence':detail.result.adaptive?.method==='radial'?'Radial attempt failed: see reason above':detail.result.adaptive?.method==='frozen-reference'?'Frozen reference failed: see reason above':'No verified radial output'}</Text><Text style={s.body}>Review: {detail.review??'Pending'} · Visual comparison only; independent ground-truth accuracy not measured.</Text>
+     {detail.result?<><Text style={s.label}>{detail.result.proposal?.diagnostics.appearance??'No appearance result'} · {detail.result.proposal?.profile??detail.run?.status}</Text><Text style={s.body}>{detail.result.proposal?.reason??detail.result.reason}{detail.result.adaptive?.reason?'\n'+detail.result.adaptive.reason:''}{detail.result.baseline?.reason?'\nFrozen detector: '+detail.result.baseline.reason:''}</Text><Text style={s.body}>Frozen: {detail.result.baseline?.ms??'—'} ms · Adaptive: {detail.result.adaptive?.ms??'—'} ms · {detail.result.adaptive?.rgbVerified?'Retained radial RGB verified':detail.result.adaptive?.reusedBaseline?'Frozen reference reused (classification time only)':detail.result.adaptive?.method==='blocked'?'Detector not run: insufficient source evidence':detail.result.adaptive?.method==='radial'?'Radial attempt failed: see reason above':detail.result.adaptive?.method==='frozen-reference'?'Frozen reference failed: see reason above':'No verified radial output'}</Text><Text style={s.body}>Review: {detail.review??'Pending'} · Independent ground-truth accuracy not measured.</Text>
       {detail.originalUrl&&detail.run&&detail.result.sourceWidth&&detail.result.sourceHeight?<AdaptiveTraceEditor key={detail.run.id} uri={detail.originalUrl} width={detail.result.sourceWidth} height={detail.result.sourceHeight} disabled={busy} onSave={async (points,evidence)=>{await invokeEvolution({route:'adaptive_trace',fixtureId:detail.fixtureId,attachmentId:detail.attachmentId,runId:detail.run!.id,points,...evidence,confirm:true});await execute(current=>loadFace(detail.fixtureId,current));}}/>:null}
-      {detail.result.correctedUrl?<Photo label="Human-corrected rim (separate evidence)" uri={detail.result.correctedUrl}/>:null}
+      {detail.result.correctedUrl?<><Photo label="Human-corrected rim (reference)" uri={detail.result.correctedUrl}/>
+       {detail.result.score?<><Text style={s.label}>Comparison against your confirmed rim {detail.result.score.referenceMode==='ellipse'?'(ellipse fit)':''}</Text><View style={s.row}><ScoreCard label="Frozen production" score={detail.result.score.baseline}/><ScoreCard label="Adaptive" score={detail.result.score.adaptive}/></View><Text style={s.body}>Outline agreement is intersection over union with your traced mask, not independent accuracy. Counts use original coordinates; downsampled PNGs give estimated counts. Neither score changes production or trains the engine.</Text></>:null}
+       {detail.result.traceId?<Button label="Use correction for learning validation" action={addReference} disabled={busy}/>:null}
+       {detail.result.traceId&&(!detail.result.score||detail.result.score.baseline.status==='unavailable'||detail.result.score.adaptive.status==='unavailable')?<Button label={detail.result.score?'Recheck comparison':'Compare saved correction'} action={compareSaved} disabled={busy}/>:null}
+      </>:null}
       <TextInput style={s.input} multiline editable={!busy} accessibilityLabel="Adaptive review notes" placeholder="Rim, shadow or interior observations" placeholderTextColor={Colors.textSecondary} value={notes} onChangeText={setNotes}/>
       <View style={s.row}><Button label="Approve face visually" disabled={busy||detail.run?.status!=='ready'} action={()=>review('approve')}/><Button label="Reject face" disabled={busy||!detail.run} action={()=>review('reject')}/><Button label="Rerun face" disabled={busy||!detail.attachmentId} action={retry}/></View>
      </>:<Button label="Run this face" disabled={busy||!detail.attachmentId} action={retry}/>}

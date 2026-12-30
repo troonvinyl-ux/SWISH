@@ -1,11 +1,12 @@
 // Owner laboratory only. The preview may abstain; neither result is a production registration.
 import {proposeAdaptiveProfile,type AppearanceRaster} from './swishEdgeAdaptiveProfile.ts';
 import {runAdaptiveTrial} from './swishEdgeAdaptiveTrial.ts';
-import {prepareHooverRaster,hasAttachedBackground} from './phq_quad_2_0_2_production__src_lib_pixelhoover_studio.ts';
+import {prepareHooverRaster,hasAttachedBackground,HOOVER_STUDIO_VERSION} from './phq_quad_2_0_2_production__src_lib_pixelhoover_studio.ts';
+import type {SourceBounds} from './swishEdgeAdaptiveScore.ts';
 import {severelyPinchedAlpha} from './swishEdgeMaskSafety.ts';
 export const ADAPTIVE_REVISION='adaptive-lab-20261228-v2';
 type Raster=AppearanceRaster;
-type Result={status:'ready'|'review'|'failed';image:Raster|null;ms:number;reason?:string;opaque?:number;rgbVerified?:boolean;method?:'frozen-reference'|'radial'|'blocked'};
+type Result={status:'ready'|'review'|'failed';image:Raster|null;ms:number;reason?:string;opaque?:number;rgbVerified?:boolean;sourceBounds?:SourceBounds;method?:'frozen-reference'|'radial'|'blocked'};
 function ready(image:Raster,ms:number,rgbVerified?:boolean):Result {
  let opaque=0,transparent=0;
  for(let i=3;i<image.data.length;i+=4){if(image.data[i]===255)opaque++;if(image.data[i]===0)transparent++;}
@@ -16,7 +17,7 @@ function failure(start:number,error:unknown):Result{return {status:'failed',imag
 function baseline(source:Raster):Result{
  const start=performance.now();
  try{const out=prepareHooverRaster(source.data,source.width,source.height);if(!out.ok)throw new Error(out.reason);
- return ready({width:out.width,height:out.height,data:out.pixels},Math.round(performance.now()-start));}catch(e){return failure(start,e);}
+ return {...ready({width:out.width,height:out.height,data:out.pixels},Math.round(performance.now()-start)),...(out.version===HOOVER_STUDIO_VERSION?{sourceBounds:out.bounds}:{})};}catch(e){return failure(start,e);}
 }
 export function compareAdaptivePhoto(source:Raster){
  const base=baseline(source),start=performance.now(),proposal=proposeAdaptiveProfile(source);
@@ -37,7 +38,7 @@ export function compareAdaptivePhoto(source:Raster){
    const sx=Math.round(x/scale-ox),sy=Math.round(y/scale-oy),j=(sy*source.width+sx)*4;
    if(sx<0||sy<0||sx>=source.width||sy>=source.height||source.data[j+3]!==255||image.data[i+3]!==255||[0,1,2].some(c=>image.data[i+c]!==source.data[j+c]))throw new Error('Original RGB/alpha protection failed');
   }
-  adaptive={...ready(image,Math.round(performance.now()-start),true),method:'radial'};
+  adaptive={...ready(image,Math.round(performance.now()-start),true),method:'radial',sourceBounds:b};
   if(adaptive.opaque!<image.width*image.height*.12||adaptive.opaque!>image.width*image.height*.95)throw new Error('Unclear coin outline');
   // Low-confidence previews are evidence only, never eligible for approval.
   if(proposal.profile==='review')adaptive={...adaptive,status:'review',reason:proposal.reason};
