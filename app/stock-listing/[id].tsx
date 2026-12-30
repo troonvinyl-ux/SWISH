@@ -813,7 +813,7 @@ function ReIdentifyModal({ visible, item, tenantId, onClose, onComplete }: {
     ...(useExistingImages ? storedUrls : []).map((uri,index) => ({ uri, slotLabel: `Stored photo ${index + 1}`, studio: studioForOriginal(uri,item.attributes) })),
   ],[capturedImages,useExistingImages,storedUrls,item.attributes]);
   const visiblePhotos = useMemo(() => visibleCapturedPhotos(presentationSources),[presentationSources]);
-  const heroImages = useMemo(() => visiblePhotos.slice(0,2).map(capturedPresentationUri),[visiblePhotos]);
+  const heroImages = useMemo(() => visiblePhotos.slice(0,2).map(photo=>capturedPresentationUri(photo)),[visiblePhotos]);
 
   const handleCapture = useCallback(async (slotId: string, slotLabel: string) => {
     const img = await captureFromCamera();
