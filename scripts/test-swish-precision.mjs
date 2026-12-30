@@ -106,3 +106,22 @@ test('selected manual correction preferred; originals and old choices preserved'
  const attributes={_smart_studio_images:{precision:entry},ebay_listing_media:[original,other]};
  assert.ok(studioImageIsUsable(entry));assert.deepEqual(preferredListingPhotos([original,other],attributes),[white,other]);assert.deepEqual(selectedListingPhotos([original,other],attributes),[original,other]);assert.ok(availableListingPhotos([original,other],attributes).includes(transparent));assert.equal(processedListingPhotoIssue([original,other],attributes,[transparent,other]),null);assert.ok(processedListingPhotoIssue([original,other],{_smart_studio_images:{precision:{...entry,manualVerified:false}}},[transparent]));
 });
+
+import {displayItemPhotos,displayPhotoUri,naturalItemPhotos,studioPresentationUri} from '../shared/smartStudio.ts';
+test('native collection display exports remain callable and prefer verified manual correction per original',()=>{
+ const root='https://test.invalid/storage/v1/object/public/item-images/',first=root+'item/one.png',second=root+'item/two.png',key='b'.repeat(64),base=root+'tenant/studio/user/coins/precision/'+key+'/',white=base+'presentation.png',transparent=base+'transparent.png';
+ const quality={method:'manual-outline',sourcePixelsOnly:true,presentationVersion:'precision-presentation-v1',checks:{sourceUnchanged:true,foregroundPresent:true,transparencyPresent:true,closeCrop:true}};
+ const correction={version:'backgrounderase-3.0.0',status:'ready',approved:true,manualVerified:true,manualPreferred:true,originalUri:first,enhancedUri:white,transparentUri:transparent,sourceHash:'c'.repeat(64),cacheKey:key,correctionId:'rim',variants:{whitePng:white,transparentPng:transparent},quality};
+ const auto={...correction,quality:{method:'pixelhoover',sourcePixelsOnly:true,presentationVersion:'pixel-hoover-quad-2.0.2-white-1200',checks:quality.checks},enhancedUri:root+'auto-white.png',variants:{transparentPng:root+'auto-transparent.png'}};
+ const originals=[first,second],attrs={_photo_niche:'coins',_smart_studio_images:{auto,correction},ebay_listing_media:originals};
+ assert.deepEqual(displayItemPhotos(originals,attrs),[transparent,second]);
+ assert.equal(displayPhotoUri(auto.enhancedUri,attrs),transparent);
+ assert.equal(studioPresentationUri(correction),transparent);
+ assert.deepEqual(naturalItemPhotos(originals,attrs),originals);
+ assert.deepEqual(displayItemPhotos(originals,{...attrs,_photo_niche:'stamps'}),originals);
+ assert.deepEqual(displayItemPhotos(originals,{_smart_studio_images:{correction:{...correction,manualVerified:false}}}),originals);
+ assert.deepEqual(displayItemPhotos(originals,{_smart_studio_images:{correction:{...correction,manualPreferred:false}}}),originals);
+ assert.deepEqual(displayItemPhotos([],{}),[]);
+ assert.deepEqual(displayItemPhotos(undefined,undefined),[]);
+ assert.deepEqual(selectedListingPhotos(originals,attrs),originals);
+});

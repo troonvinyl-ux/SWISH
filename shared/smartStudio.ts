@@ -196,7 +196,7 @@ export function renderStudio(source:StudioRaster,d:StudioDetection,t:StudioTrans
 // BackgroundErase transport checks are not identity, authenticity or pixel-fidelity certification.
 // Old generative/geometry artefacts stay stored, but cannot become new listing selections.
 export function studioImageIsUsable(entry: StudioResult | null | undefined): boolean {
- if (!entry || entry.version !== SMART_STUDIO_VERSION || !['ready','review'].includes(entry.status) || !entry.enhancedUri?.startsWith('https://')) return false;
+ if (!entry || entry.version !== SMART_STUDIO_VERSION || !['ready','review'].includes(entry.status) || typeof entry.enhancedUri !== 'string' || !entry.enhancedUri.startsWith('https://')) return false;
  if(entry.quality?.method==='manual-outline')return entry.manualVerified===true&&entry.approved===true&&entry.status==='ready'&&entry.quality.sourcePixelsOnly===true&&entry.quality.presentationVersion==='precision-presentation-v1'&&typeof entry.correctionId==='string'&&/^[a-f0-9]{64}$/.test(entry.sourceHash??'')&&/^[a-f0-9]{64}$/.test(entry.cacheKey??'')&&entry.variants?.transparentPng===entry.transparentUri&&entry.variants?.whitePng===entry.enhancedUri&&typeof entry.transparentUri==='string'&&entry.transparentUri.startsWith('https://')&&['sourceUnchanged','foregroundPresent','transparencyPresent','closeCrop'].every(key=>entry.quality.checks?.[key]===true);
  if(entry.quality?.method==='pixelhoover')return entry.quality.presentationVersion===EDGE_PRESENTATION_VERSION&&entry.quality.sourcePixelsOnly===true&&['sourceUnchanged','foregroundPresent','transparencyPresent','closeCrop'].every(key=>entry.quality.checks?.[key]===true);
  if(entry.quality?.method==='conventional')return [COIN_PRESENTATION_VERSION,COIN_LEGACY_PRESENTATION_VERSION].includes(entry.quality.presentationVersion??'')&&entry.quality.sourcePixelsOnly===true&&['validPng','dimensionsUnchanged','foregroundPresent','transparencyPresent','completeBoundary'].every(key=>entry.quality.checks?.[key]===true);
@@ -237,6 +237,39 @@ function marketplacePhotoForOriginal(original: string, attributes: Record<string
  if (choice === original) return original;
  if (typeof choice === 'string' && frames.some(frame => frame.storageUri === choice)) return choice;
  return frames[frames.length - 1]?.storageUri ?? original;
+}
+/** Collection display compatibility: verified previews are separate from listing choices and originals. */
+export function studioPresentationUri(entry:StudioResult|null|undefined):string|undefined {
+ if(!entry||entry.restored||!studioImageIsUsable(entry))return undefined;
+ const transparent=entry.variants?.transparentPng;
+ return typeof transparent==='string'&&transparent.startsWith('https://')?transparent:entry.enhancedUri;
+}
+function studioPhotoVersions(entry:StudioResult):Array<string|undefined> {
+ return [entry.originalUri,entry.enhancedUri,entry.maskUri,entry.transparentUri,entry.variants?.transparentPng,entry.variants?.whitePng,entry.variants?.jpeg];
+}
+export function displayPhotoUri(uri:string,attributes:Record<string,any>):string {
+ if(attributes?._photo_niche&&attributes._photo_niche!=='coins')return uri;
+ const raw=attributes?._smart_studio_images;
+ const entries=raw&&typeof raw==='object'&&!Array.isArray(raw)?Object.values(raw) as StudioResult[]:[];
+ const original=captureFrames(attributes).find(frame=>frame.storageUri===uri)?.originalUri??uri;
+ // Resolve an alternative presentation back to its own original, never another face.
+ const matching=entries.find(entry=>entry&&studioPhotoVersions(entry).includes(original)&&studioPresentationUri(entry));
+ const canonical=matching?.originalUri??original;
+ const matches=entries.filter(entry=>entry?.originalUri===canonical&&studioPresentationUri(entry));
+ const preferred=matches.find(entry=>entry.quality.method==='manual-outline'&&entry.manualPreferred!==false)
+   ??matches.find(entry=>entry.quality.method!=='manual-outline');
+ return studioPresentationUri(preferred)??(matching?canonical:uri);
+}
+export function naturalItemPhotos(media:readonly string[],attributes:Record<string,any>):string[] {
+ return originalListingPhotos(Array.isArray(media)?media:[],attributes);
+}
+export function displayItemPhotos(media:readonly string[],attributes:Record<string,any>):string[] {
+ const photos=Array.isArray(media)?media:[];
+ const originals=naturalItemPhotos(photos,attributes);
+ if(attributes?._photo_niche&&attributes._photo_niche!=='coins')return originals;
+ // Preserve legacy source-only records whilst excluding attribution references.
+ const source=originals.length?originals:photos.filter(uri=>typeof uri==='string'&&uri.length>0&&!uri.includes('/references/'));
+ return [...new Set(source.map(uri=>displayPhotoUri(uri,attributes)))];
 }
 export function preferredStudioImage(media:readonly string[],attributes:Record<string,any>):string|undefined {
  return preferredListingPhotos(media,attributes)[0];
