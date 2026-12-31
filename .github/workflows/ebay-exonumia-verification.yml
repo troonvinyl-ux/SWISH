@@ -1,0 +1,28 @@
+name: eBay exonumia category verification
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/_shared/ebayExonumiaCategory.ts'
+      - 'supabase/functions/swish-ebay-category/**'
+      - 'supabase/functions/swish-ebay-list/**'
+      - 'supabase/tests/ebay_exonumia_category.test.ts'
+      - '.github/workflows/ebay-exonumia-verification.yml'
+  pull_request:
+    paths:
+      - 'supabase/functions/_shared/ebayExonumiaCategory.ts'
+      - 'supabase/functions/swish-ebay-category/**'
+      - 'supabase/functions/swish-ebay-list/**'
+      - 'supabase/tests/ebay_exonumia_category.test.ts'
+      - '.github/workflows/ebay-exonumia-verification.yml'
+permissions:
+  contents: read
+jobs:
+  taxonomy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno test supabase/tests/ebay_exonumia_category.test.ts

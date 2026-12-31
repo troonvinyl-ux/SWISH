@@ -1,3 +1,4 @@
+import { exonumiaKind, exonumiaQueries, matchesExonumia, suggestionCategoryPath } from '../_shared/ebayExonumiaCategory.ts';
 // SWISH — eBay Taxonomy Category Service v5
 //
 // AUTHORITATIVE LEAF DETECTION RULE:
@@ -420,18 +421,20 @@ interface CatSuggestion {
   categoryPath?: string; treeId?: string; treeVersion?: string;
 }
 
-async function getCategorySuggestions(
+async function getCategorySuggestionsOnce(
   supabase: ReturnType<typeof adminClient>,
   token: string,
   treeId: string,
   treeVersion: string,
   query: string,
+  numismatic = true,
 ): Promise<{ suggestions: CatSuggestion[]; source: string }> {
   const q = query.trim().slice(0, 100);
   if (q.length < 2) return { suggestions: [], source: 'empty_query' };
   // PostgREST .or() parses commas and parentheses as filter syntax. Normalize
   // user-entered text before inserting it into the filter expression.
-  const dbQuery = q.replace(/[(),%]/g, ' ').replace(/\s+/g, ' ').trim();
+  const kind = numismatic ? exonumiaKind(q) : null;
+  const dbQuery = kind === 'token' ? 'Tokens' : kind === 'medal' ? 'Historical Medals' : q.replace(/[(),%]/g, ' ').replace(/\s+/g, ' ').trim();
 
   // Query the current EBAY_GB Taxonomy before using the local cache. Category entries
   // can outlive a taxonomy change, so cached labels/leaf flags must never outrank the
@@ -454,12 +457,11 @@ async function getCategorySuggestions(
         // Unlike get_category_subtree, CategorySuggestion does NOT include
         // leafCategoryTreeNode, so reading that property marks every result false.
         const isLeaf = Boolean(cat.categoryId);
-        const ancestors: any[] = s.categoryTreeNodeAncestors ?? [];
-        const pathParts = [...ancestors.map((a: any) => a.categoryName ?? ''), cat.categoryName ?? ''].filter(Boolean);
+        const categoryPath = suggestionCategoryPath(s);
         return {
           id: String(cat.categoryId ?? ''), name: String(cat.categoryName ?? ''),
           isLeaf, confidence: i === 0 ? 'high' : i < 3 ? 'medium' : 'low',
-          categoryPath: pathParts.join(' > '), treeId, treeVersion,
+          categoryPath, treeId, treeVersion,
         };
       }).filter(s => s.id && s.name);
 
@@ -471,12 +473,11 @@ async function getCategorySuggestions(
         last_synced_at: now, updated_at: now,
       }));
       if (toCache.length > 0) {
-        supabase.from('ebay_categories').upsert(toCache, { onConflict: 'marketplace_id,category_id' })
-          .then(() => {}, () => {});
+        await supabase.from('ebay_categories').upsert(toCache, { onConflict: 'marketplace_id,category_id' });
       }
 
       // Return leaf categories only
-      const leaves = all.filter(s => s.isLeaf);
+      const leaves = all.filter(s => s.isLeaf && (!numismatic || matchesExonumia(q, s.categoryPath ?? '')));
       if (leaves.length > 0) {
         console.log(`[cat-svc] Suggestions for "${q}": ${raw.length} raw → ${leaves.length} leaf (leafCategoryTreeNode=true)`);
         return { suggestions: leaves.slice(0, 8), source: 'ebay_live' };
@@ -531,7 +532,19 @@ async function getCategorySuggestions(
   } catch {}
 
   // 3. Curated leaf fallback
+  if (numismatic && exonumiaKind(q)) return { suggestions: [], source: 'no_matching_leaf' };
   return { suggestions: filterCurated(q).map(s => ({ ...s, treeId, treeVersion })), source: 'curated_fallback' };
+}
+
+async function getCategorySuggestions(supabase: ReturnType<typeof adminClient>, token: string, treeId: string, treeVersion: string, query: string, numismatic = true): Promise<{ suggestions: CatSuggestion[]; source: string }> {
+  let source = 'no_matching_leaf';
+  for (const lead of numismatic ? exonumiaQueries(query) : [query]) {
+    const result = await getCategorySuggestionsOnce(supabase, token, treeId, treeVersion, lead, numismatic);
+    source = result.source;
+    const suggestions = result.suggestions.filter(row => !numismatic || matchesExonumia(query, row.categoryPath ?? ''));
+    if (suggestions.length) return { suggestions, source };
+  }
+  return { suggestions: [], source };
 }
 
 // ── getCategoryChildren ───────────────────────────────────────────────────────
@@ -557,7 +570,7 @@ async function getCategoryChildren(
   treeVersion: string,
   parentId: string,
 ): Promise<{ children: CatChild[]; source: string }> {
-  if (!parentId) return { children: CURATED_LEAF_CATEGORIES.map(c => ({ ...c, treeId })), source: 'curated_verified' };
+  if (!parentId || parentId === '0') return { children: [{ id: '11116', name: 'Coins', isLeaf: false, childCount: 1, treeId }, ...CURATED_LEAF_CATEGORIES.map(c => ({ ...c, treeId }))], source: 'curated_verified' };
 
   // Local DB first
   const { data: cached } = await supabase.from('ebay_categories')
@@ -568,7 +581,7 @@ async function getCategoryChildren(
     .eq('parent_category_id', parentId)
     .eq('active', true)
     .order('is_leaf', { ascending: false }).order('category_name').limit(200);
-  if (cached && cached.length > 0) {
+  if (cached && cached.length > 0 && !['11116', '58534', '72378', '72383', '141163'].includes(parentId)) {
     return {
       children: cached.map((r: any) => ({
         id: r.category_id, name: r.category_name, isLeaf: r.is_leaf,
@@ -581,9 +594,10 @@ async function getCategoryChildren(
   // Live eBay — leafCategoryTreeNode is authoritative
   try {
     const rawChildren = await fetchSubtreeChildren(token, treeId, parentId);
+    if (!rawChildren.length) return { children: [], source: 'error' };
     const { data: parentRow } = await supabase.from('ebay_categories')
       .select('category_path, path_ids').eq('marketplace_id', MARKETPLACE_ID).eq('category_id', parentId).maybeSingle();
-    const parentPath    = parentRow?.category_path ?? '';
+    const parentPath    = parentRow?.category_path || (parentId === '11116' ? 'Coins' : '');
     const parentPathIds = parentRow?.path_ids ?? parentId;
     const now = new Date().toISOString();
 
@@ -614,7 +628,7 @@ async function getCategoryChildren(
       supabase.from('ebay_categories').upsert(toUpsert, { onConflict: 'marketplace_id,category_id' })
         .then(() => {}, () => {});
     }
-    return { children, source: 'ebay_live' };
+    return { children: children.map(c => ({ ...c, categoryPath: parentPath ? parentPath + ' > ' + c.name : c.name })), source: 'ebay_live' };
   } catch (e: any) {
     return { children: [], source: 'error' };
   }
@@ -958,8 +972,6 @@ const CURATED_LEAF_CATEGORIES: Omit<CuratedCat, 'treeId'>[] = [
   { id: '257', name: 'Other World Coins', isLeaf: true, childCount: 0 },
   // Non-coin starter categories retained for other SWISH niches. The publish path
   // always performs live EBAY_GB leaf validation before any listing is submitted.
-  { id: '47188', name: 'Tokens, Medals & Badges', isLeaf: true, childCount: 0 },
-  { id: '620', name: 'Exonumia', isLeaf: true, childCount: 0 },
   { id: '10968', name: 'Notgeld & Emergency Currency', isLeaf: true, childCount: 0 },
   { id: '6071', name: 'Other British Banknotes', isLeaf: true, childCount: 0 },
   { id: '385', name: 'Other World Banknotes', isLeaf: true, childCount: 0 },
@@ -1045,9 +1057,10 @@ Deno.serve(withEdgeFunctionLogging('swish-ebay-category', async (req: Request): 
 
   if (!token) {
     if (route === 'get_category_children') {
-      return json({ success: true, children: CURATED_LEAF_CATEGORIES, source: 'curated', note: 'eBay credentials not configured' });
+      return json({ success: false, children: [], error: 'eBay application token unavailable; retry with the connected seller category service.' });
     }
     if (route === 'get_category_suggestions') {
+      if ((!body.nicheId || body.nicheId === 'coins') && exonumiaKind(query)) return json({ success: false, suggestions: [], error: 'Live UK taxonomy unavailable; retry using the connected seller.' });
       const safeQuery = String(query).trim().slice(0, 100).replace(/[(),%]/g, ' ').replace(/\s+/g, ' ').trim();
       const { data: dbRows } = await supabase.from('ebay_categories')
         .select('category_id, category_name, is_leaf, category_path')
@@ -1125,7 +1138,7 @@ Deno.serve(withEdgeFunctionLogging('swish-ebay-category', async (req: Request): 
     if (!query || query.trim().length < 2) {
       return json({ success: false, error: 'query is required (min 2 characters)' }, 400);
     }
-    const result = await getCategorySuggestions(supabase, token, treeId, treeVersion, query);
+    const result = await getCategorySuggestions(supabase, token, treeId, treeVersion, query, !body.nicheId || body.nicheId === 'coins');
     return json({ success: true, ...result, query, treeId, treeVersion });
   }
 
@@ -1179,3 +1192,4 @@ Deno.serve(withEdgeFunctionLogging('swish-ebay-category', async (req: Request): 
 
   return json({ success: false, error: `Unknown route: ${route}` }, 400);
 }));
+
