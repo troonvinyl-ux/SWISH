@@ -8,6 +8,7 @@ on:
       - 'supabase/functions/_shared/swishEdgeAdaptive*.ts'
       - 'supabase/functions/_shared/swishPrecision*.ts'
       - 'scripts/test-swish-precision.mjs'
+      - 'scripts/precision-saved-original.test.mjs'
       - 'supabase/functions/swish-edge-remove-background/index.ts'
       - 'supabase/functions/swish-edge-evolution/index.ts'
       - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
@@ -27,6 +28,7 @@ on:
       - 'supabase/functions/_shared/swishEdgeAdaptive*.ts'
       - 'supabase/functions/_shared/swishPrecision*.ts'
       - 'scripts/test-swish-precision.mjs'
+      - 'scripts/precision-saved-original.test.mjs'
       - 'supabase/functions/swish-edge-remove-background/index.ts'
       - 'supabase/functions/swish-edge-evolution/index.ts'
       - 'supabase/tests/swish_edge_adaptive_lab.test.ts'
@@ -51,7 +53,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --experimental-strip-types --test scripts/test-swish-precision.mjs
+      - run: node --experimental-strip-types --test scripts/test-swish-precision.mjs scripts/precision-saved-original.test.mjs
       - run: node scripts/benchmark-numisedge-adaptive.mjs
       - uses: denoland/setup-deno@v2
         with:

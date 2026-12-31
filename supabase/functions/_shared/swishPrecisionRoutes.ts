@@ -10,6 +10,7 @@ import {runAdaptiveTrial} from './swishEdgeAdaptiveTrial.ts';
 import {detectCoinFence} from './phq_quad_2_0_2_production__src_lib_pixelhoover_removeCoinBackground.ts';
 import {renderOutline,PRECISION_REVISION,type Point} from './swishPrecisionGeometry.ts';
 import {attachPrecisionCorrection,consentPrecision,existingPrecisionCorrection} from './swishPrecisionSelection.ts';
+import {savedPrecisionOriginal} from './swishPrecisionSavedOriginal.ts';
 import {resolvePrecisionOutline} from './swishPrecisionEllipse.ts';
 const bucket='swish-edge-experiments',startAction='precision_outline_input_v1',saveAction='precision_outline_saved_v1';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -21,8 +22,19 @@ export async function handlePrecisionRoute(ctx:Parameters<typeof authorizeEdgeCo
  if(body.route==='precision_attach'){const budget=await ctx.admin.rpc('swish_edge_reserve',{p_user_id:ctx.user.id});if(budget.error||budget.data!==true)throw new EdgeAccessError(429,'Photographic rate limit reached. Retry attachment shortly.');return attachPrecisionCorrection(ctx,tenantId,body);}
  if(body.route==='precision_consent')return consentPrecision(ctx,tenantId,body);
  if(body.route==='precision_prepare'){
-  if(typeof body.originalPath!=='string')throw new EdgeAccessError(400,'Archived original required');
-  const {photo,bytes}=await registerEdgePhoto(ctx,tenantId,body.originalPath);
+  let originalPath=body.originalPath;
+  if(body.itemId!=null||body.originalUri!=null){
+   if(originalPath!=null)throw new EdgeAccessError(400,'Choose one original source');
+   // Existing coin: no browser write to a private bucket. Scope, usage and item RLS
+   // were checked before the immutable server copy; keep the existing archive quota gate.
+   const saved=await savedPrecisionOriginal(ctx,tenantId,body);
+   const allowed=await ctx.userClient.rpc('swish_edge_original_path_allowed',{p_name:saved.originalPath});
+   if(allowed.error||allowed.data!==true)throw new EdgeAccessError(403,'Original archive permission or hourly limit unavailable. Retry later or contact support. Original retained.');
+   await edgePut(ctx.admin,'swish-edge-originals',saved.originalPath,saved.bytes,saved.contentType);
+   originalPath=saved.originalPath;
+  }
+  if(typeof originalPath!=='string')throw new EdgeAccessError(400,'Archived original required');
+  const {photo,bytes}=await registerEdgePhoto(ctx,tenantId,originalPath);
   const priorCorrection=await existingPrecisionCorrection(ctx,tenantId,photo);
   const original=canUseArchivedOriginal(bytes);
   const input=original?bytes:decodeReviewCopy(body.imageDataUrl),hash=await edgeHash(input),source=decodeEdgeRaster(input);
