@@ -1,4 +1,5 @@
 import {availableListingPhotos,selectedListingPhotos,processedListingPhotoIssue,preferredListingPhotos,SMART_STUDIO_VERSION,EDGE_PRESENTATION_VERSION,type StudioResult} from '../functions/_shared/smartStudio.ts';
+import {verifySelectedCoinPhotoProof} from '../functions/_shared/listingCoinPhotoProof.ts';
 import {verifyNumisEdgeMarketplacePhoto} from '../functions/_shared/numisEdgeListingVerification.ts';
 const eq=(actual:unknown,expected:unknown)=>{if(JSON.stringify(actual)!==JSON.stringify(expected))throw new Error(JSON.stringify({actual,expected}));};
 const hash=async(bytes:Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(bytes))),v=>v.toString(16).padStart(2,'0')).join('');
@@ -28,4 +29,20 @@ Deno.test('eBay provenance verifies both variants, rejects forged run, missing b
  eq(await verify({...entry,runId:'forged'},entry.transparentUri!),false);eq(await verify(entry,entry.enhancedUri!,'another'),false);eq(await verify(entry,entry.maskUri!),false);
  delete data[root+'presentation.png'];eq(await verify(entry,entry.enhancedUri!),false);
  data['item/originals/front.jpg']=bytes;eq(await verify(entry,entry.transparentUri!),false);
+});
+
+Deno.test('marketplace proof tries every linked candidate instead of preferring stale first metadata',async()=>{
+ const stale={...entry,runId:'stale'},foreign={...entry,runId:'foreign',originalUri:base+'other/one.jpg'};
+ const calls:string[]=[];
+ const check=async(e:StudioResult)=>{calls.push(String(e.runId));return e.runId===entry.runId;};
+ for(const uri of [entry.transparentUri!,entry.enhancedUri!]){
+  calls.length=0;
+  eq(await verifySelectedCoinPhotoProof([foreign,stale,entry],uri,media,'coins',check,async()=>false),true);
+  eq(calls,['stale','run']);
+  eq(await verifySelectedCoinPhotoProof([foreign,stale],uri,media,'coins',check,async()=>false),false);
+  eq(await verifySelectedCoinPhotoProof([entry],uri,media,'cards',check,async()=>false),false);
+ }
+ const manual={...entry,status:'ready' as const,approved:true,manualVerified:true,correctionId:'correction',quality:{...entry.quality,method:'manual-outline' as const,presentationVersion:'precision-presentation-v1'}};
+ eq(await verifySelectedCoinPhotoProof([manual],manual.enhancedUri!,media,'coins',async()=>false,async e=>e.correctionId==='correction'),true);
+ eq(await verifySelectedCoinPhotoProof([manual],manual.transparentUri!,media,'coins',async()=>false,async()=>false),false);
 });

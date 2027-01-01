@@ -1,0 +1,42 @@
+name: Shared listing photo validator offline
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/_shared/listingCoinPhotoProof.ts'
+      - 'supabase/functions/_shared/numisEdgeListingVerification.ts'
+      - 'supabase/functions/swish-ebay-list/**'
+      - 'supabase/migrations/*listing_photo*.sql'
+      - 'supabase/tests/*listing_photo*'
+      - '.github/workflows/listing-photo-validator.yml'
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/listing-photo-validator.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno test supabase/tests/numisedge_listing_photo.test.ts supabase/tests/swish_precision_selection.test.ts
+      - run: deno check supabase/functions/swish-ebay-list/index.ts
+      - run: psql -h localhost -U postgres -d fixture -f supabase/tests/listing_photo_validator_reconcile.sql
+        env:
+          PGPASSWORD: fixture-only

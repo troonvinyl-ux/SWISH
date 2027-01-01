@@ -32,7 +32,8 @@ import { exonumiaKind, exonumiaQueries, matchesExonumia, suggestionCategoryPath 
 //   get_category_suggestions— search only live/cached eBay leaf categories
 
 import { verifySavedCaptureFrame } from '../_shared/captureFrameVerification.ts';
-import { availableListingPhotos, selectedListingPhotos, processedListingPhotoIssue, studioImageIsUsable, numisEdgeListingCandidate, type StudioResult } from '../_shared/smartStudio.ts';
+import { verifySelectedCoinPhotoProof } from '../_shared/listingCoinPhotoProof.ts';
+import { availableListingPhotos, selectedListingPhotos, processedListingPhotoIssue, studioImageIsUsable, type StudioResult } from '../_shared/smartStudio.ts';
 import { currentMemberEbayBinding } from '../_shared/ebayAccountEngine.ts';
 import { deliveryProfileRoute } from '../_shared/deliveryProfileRoutes.ts';
 import { photoPersistenceIssue } from '../_shared/photoPersistence.ts';
@@ -130,10 +131,10 @@ async function verifyPresentationPhotos(media:string[], originals:string[], attr
   if(!allowed.includes(uri))return false;if(originals.includes(uri))continue;
   const root=Deno.env.get('SUPABASE_URL')??'';
   if (await verifySavedCaptureFrame(adminClient(),uri,originals,attributes,root,itemId,tenantId)) continue;
-  const edge=Object.values(attributes._smart_studio_images??{}).find((v:any)=>numisEdgeListingCandidate(v)&&[v.enhancedUri,v.transparentUri].includes(uri)) as StudioResult|undefined;
-  if(edge){if(nicheId!=='coins')return false;const {verifyNumisEdgeMarketplacePhoto}=await import('../_shared/numisEdgeListingVerification.ts');if(!await verifyNumisEdgeMarketplacePhoto(adminClient(),edge,uri,itemId,tenantId,originals))return false;continue;}
-  const manual=Object.values(attributes._smart_studio_images??{}).find((v:any)=>v?.quality?.method==='manual-outline'&&studioImageIsUsable(v)&&[v.enhancedUri,v.transparentUri].includes(uri));
-  if(manual){if(nicheId!=='coins')return false;const {verifyPrecisionMarketplacePhoto}=await import('../_shared/swishPrecisionSelection.ts');if(!await verifyPrecisionMarketplacePhoto(adminClient(),manual,uri,itemId,tenantId,originals))return false;continue;}
+  const proof=await verifySelectedCoinPhotoProof(Object.values(attributes._smart_studio_images??{}),uri,originals,nicheId,
+   async entry=>{const {verifyNumisEdgeMarketplacePhoto}=await import('../_shared/numisEdgeListingVerification.ts');return verifyNumisEdgeMarketplacePhoto(adminClient(),entry,uri,itemId,tenantId,originals);},
+   async entry=>{const {verifyPrecisionMarketplacePhoto}=await import('../_shared/swishPrecisionSelection.ts');return verifyPrecisionMarketplacePhoto(adminClient(),entry,uri,itemId,tenantId,originals);});
+  if(proof!==null){if(!proof)return false;continue;}
   const entry=Object.values(attributes._smart_studio_images??{}).find((value:any)=>value?.enhancedUri===uri&&originals.includes(value.originalUri)&&value.status==='ready'&&studioImageIsUsable(value)) as StudioResult|undefined;
   if(!entry?.cacheKey||!entry.sourceHash)return false;
   const prefix=`${root}/storage/v1/object/public/item-images/`;
