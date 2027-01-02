@@ -1,0 +1,60 @@
+name: Apply NumisPath showcase to existing OnSpace
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type APPLY_NUMISPATH_SHOWCASE to apply the tested additive showcase migration"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: onspace-numispath-showcase
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ONSPACE_DATABASE_URL: ${{ secrets.ONSPACE_DATABASE_URL }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require explicit consent and existing SWISH database connection
+        run: |
+          test "$CONFIRMATION" = APPLY_NUMISPATH_SHOWCASE || { echo "::error::Explicit migration confirmation required."; exit 1; }
+          test -n "$ONSPACE_DATABASE_URL" || { echo "::error::Existing ONSPACE_DATABASE_URL secret is not configured. Obtain the authorised existing SWISH database connection; do not create a new backend."; exit 1; }
+          command -v psql >/dev/null
+      - name: Confirm existing shared schema (read-only)
+        run: |
+          psql "$ONSPACE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -At <<'SQL' | tee /tmp/numispath-schema.txt
+          select case when
+            to_regclass('public.items') is not null
+            and to_regclass('public.listings') is not null
+            and to_regclass('public.swish_inventory_canonical_rows') is not null
+            and to_regclass('public.swish_inventory_listing_rows') is not null
+            and to_regclass('public.tenant_memberships') is not null
+            and to_regprocedure('public.swish_is_platform_owner()') is not null
+            and to_regprocedure('public.swish_owner_for_user(uuid)') is not null
+            and to_regprocedure('public.swish_specialist_niche(text)') is not null
+          then 'SWISH_SCHEMA_OK' else 'SWISH_SCHEMA_MISMATCH' end;
+          SQL
+          grep -qx SWISH_SCHEMA_OK /tmp/numispath-schema.txt
+      - name: Apply only the tested additive NumisPath showcase migration
+        run: psql "$ONSPACE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20270102100000_numispath_public_showcase.sql
+      - name: Verify access controls and public read without publishing any coins
+        run: |
+          psql "$ONSPACE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -At <<'SQL' | tee /tmp/numispath-verified.txt
+          select case when
+            to_regclass('public.swish_numispath_showcase') is not null
+            and (select relrowsecurity from pg_class where oid='public.swish_numispath_showcase'::regclass)
+            and not has_table_privilege('anon','public.swish_numispath_showcase','SELECT')
+            and not has_table_privilege('authenticated','public.swish_numispath_showcase','INSERT')
+            and has_function_privilege('anon','public.swish_numispath_catalogue(uuid,integer,integer)','EXECUTE')
+            and has_function_privilege('authenticated','public.swish_numispath_showcase_set(uuid,uuid,uuid,text)','EXECUTE')
+            and not has_function_privilege('anon','public.swish_numispath_showcase_set(uuid,uuid,uuid,text)','EXECUTE')
+            and jsonb_typeof(public.swish_numispath_catalogue(null,1,0))='array'
+          then 'NUMISPATH_SHOWCASE_READY' else 'NUMISPATH_SHOWCASE_NOT_READY' end;
+          SQL
+          grep -qx NUMISPATH_SHOWCASE_READY /tmp/numispath-verified.txt
+          psql "$ONSPACE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"

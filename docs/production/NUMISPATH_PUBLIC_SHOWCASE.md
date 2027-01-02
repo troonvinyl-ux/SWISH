@@ -4,7 +4,7 @@ Release: read-only first-party showcase, no shop checkout or subscriptions. One 
 
 ## Deployment order
 
-1. Apply `supabase/migrations/20270102100000_numispath_public_showcase.sql` once in the existing OnSpace SWISH backend, with the authorised migration process. This only adds a selection table and RPCs, with no changes to existing stock or publication procedures. Do not create a new backend. Do not enable checkout.
+1. Apply `supabase/migrations/20270102100000_numispath_public_showcase.sql` once in the existing OnSpace SWISH backend, with the authorised migration process. Alternatively, if the existing repository secret `ONSPACE_DATABASE_URL` is configured, use the **Apply NumisPath showcase to existing OnSpace** manual GitHub workflow and type `APPLY_NUMISPATH_SHOWCASE`. It validates the shared schema and access privileges and never triggers on push. This only adds a selection table and RPCs, with no changes to existing stock or publication procedures. Do not create a new backend. Do not enable checkout.
 2. Publish SwishWeb-v2 main and NumisPath main through their existing deployment flows.
 3. Sign into Swish Flip as the verified platform owner, open a saved coin listing and choose Not shown, Coin shop, Premium collection or Display only. Save NumisPath visibility, then open https://numispath.com/shop in an anonymous browser.
 4. Verify an active eBay item opens exactly the existing item number. Confirm hide removes it, premium places it in the premium range and display-only has no eBay link or price. Display-only does **not** end an existing eBay listing; separately end or revise it if you do not wish to sell.
