@@ -2,33 +2,18 @@ name: NumisPath showcase verification
 on:
   push:
     branches: [main]
-    paths: ['supabase/migrations/20270102100000_numispath_public_showcase.sql','scripts/test/numispath-*','docs/production/NUMISPATH_PUBLIC_SHOWCASE.md','.github/workflows/numispath-showcase-verification.yml']
+    paths: ['supabase/functions/_shared/numispathShowcase.ts','supabase/functions/swish-commerce/index.ts','scripts/test/numispath-*','docs/production/NUMISPATH_PUBLIC_SHOWCASE.md','.github/workflows/numispath-showcase-verification.yml']
   pull_request:
-    paths: ['supabase/migrations/20270102100000_numispath_public_showcase.sql','scripts/test/numispath-*','.github/workflows/numispath-showcase-verification.yml']
+    paths: ['supabase/functions/_shared/numispathShowcase.ts','supabase/functions/swish-commerce/index.ts','scripts/test/numispath-*','.github/workflows/numispath-showcase-verification.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   showcase:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: fixture_password
-          POSTGRES_DB: numispath_fixture
-        ports: ['5432:5432']
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      PGPASSWORD: fixture_password
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 22}
-      - run: node --test scripts/test/numispath-public-showcase.test.mjs
-      - name: Execute the actual migration and exercise owner and anonymous access in disposable PostgreSQL
-        run: |
-          psql -h localhost -U postgres -d numispath_fixture -v ON_ERROR_STOP=1 -f scripts/test/numispath-showcase-fixture.sql
-          psql -h localhost -U postgres -d numispath_fixture -v ON_ERROR_STOP=1 -f supabase/migrations/20270102100000_numispath_public_showcase.sql
-          psql -h localhost -U postgres -d numispath_fixture -v ON_ERROR_STOP=1 -f scripts/test/numispath-showcase-postgres.sql
+      - run: node --experimental-strip-types --test scripts/test/numispath-public-showcase.test.mjs

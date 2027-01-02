@@ -8,6 +8,7 @@ import { commerceCatalogue } from '../_shared/commerceCatalogueHandler.ts';
 import { commerceEnquiry } from '../_shared/commerceEnquiryHandler.ts';
 import { commerceCheckout,reconcileCommerceOrder } from '../_shared/commerceCheckoutHandler.ts';
 import { commerceOwnerAction } from '../_shared/commerceOwnerHandler.ts';
+import { showcaseCatalogue,showcaseOwner } from '../_shared/numispathShowcase.ts';
 serve(async req=>{
  if(req.method==='OPTIONS')return new Response(null,{headers:corsHeaders});
  const response=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...corsHeaders,'Content-Type':'application/json','Cache-Control':'no-store'}});
@@ -18,6 +19,7 @@ serve(async req=>{
   const body=JSON.parse(raw);
   if(!body||typeof body!=='object'||Array.isArray(body))throw new Error('A Commerce request object is required');
   const db=createClient(Deno.env.get('SUPABASE_URL')??'',Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??'',{auth:{persistSession:false}});
+  if(body.action==='numispath_catalogue')return response(await showcaseCatalogue(db,body,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??''));
   if(body.action==='catalogue'){
    if(!Object.hasOwn(registry.products,String(body.nicheId)))throw new Error('Registered niche required');
    return response(await commerceCatalogue(db,body.nicheId,body.shopId??null));
@@ -30,6 +32,7 @@ serve(async req=>{
   const verified=await client.auth.getUser(authorization.slice(7).trim());
   if(verified.error||!verified.data.user)return response({error:'Sign in to use this Commerce action'},401);
   const user=verified.data.user;
+  if(body.action==='numispath_showcase_get'||body.action==='numispath_showcase_set')return response(await showcaseOwner(db,client,user.id,body,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??''));
   if(body.action==='checkout')return response(await commerceCheckout(db,client,user,body));
   if(body.action==='orders')return response({orders:checked(await client.from('swish_commerce_orders').select('id,shop_id,status,total_pence,sandbox,created_at,stripe_session_id,tracking_number,dispatched_at,refund_pence').eq('buyer_id',user.id).order('created_at',{ascending:false}).limit(100))});
   if(body.action==='reconcile')return response(await reconcileCommerceOrder(db,client,body.orderId));
@@ -40,3 +43,4 @@ serve(async req=>{
   return response({error:message.slice(0,400)},400);
  }
 });
+

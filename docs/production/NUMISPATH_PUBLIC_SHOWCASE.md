@@ -1,20 +1,17 @@
-# NumisPath public coin showcase
+# NumisPath public coin showcase (no database migration)
 
-Release: read-only first-party showcase, no shop checkout or subscriptions. One source of truth: the existing OnSpace SWISH items/listings. The owner explicitly selects a coin in Swish Flip's saved listing editor or listing details. Existing eBay status, prices, inventory and photos are never written by the showcase commands.
+The original proposed showcase table was not applied to the shared OnSpace project and is superseded. Existing items and eBay listings remain the only inventory and listing records. The `items.attributes._numispath_showcase` key holds the selected mode and its link to the saved listing. Missing selection means hidden. The existing swish-commerce Edge Function handles owner selection and public read actions; no new table, column, checkout, subscription, backend or database secret is required.
 
-## Deployment order
+## Release
+1. Sync SWISH main to its existing OnSpace project and deploy the updated **swish-commerce** Edge Function (including its shared helper). Verify the new public `numispath_catalogue` action returns an array; check the owner actions reject unauthenticated callers. Do not enable checkout, run the superseded SQL or grant anonymous table access.
+2. Publish SwishWeb-v2 and NumisPath through their existing website deployment flows. The V2 saved listing editor and listing details show the control only to the verified platform owner.
+3. On a chosen saved coin, select Not shown, Coin shop, Premium collection or Display only. Verify anonymous /shop displays precisely the selected coin, its correct safe photos and the saved eBay price/link; revert selection to Hidden and verify it disappears. Display-only has no price or buy link; it does not automatically end a live eBay listing.
+4. Verify a sold/archived item and unavailable eBay listing do not remain purchasable. Public state uses canonical saved reconcile state; eBay itself remains authoritative for checkout and availability.
+5. Confirm normal edits and sync preserve the metadata key; no changes to eBay listings, prices or originals are performed by the selection action.
 
-1. Apply `supabase/migrations/20270102100000_numispath_public_showcase.sql` once in the existing OnSpace SWISH backend, with the authorised migration process. Alternatively, if the existing repository secret `ONSPACE_DATABASE_URL` is configured, use the **Apply NumisPath showcase to existing OnSpace** manual GitHub workflow and type `APPLY_NUMISPATH_SHOWCASE`. It validates the shared schema and access privileges and never triggers on push. This only adds a selection table and RPCs, with no changes to existing stock or publication procedures. Do not create a new backend. Do not enable checkout.
-2. Publish SwishWeb-v2 main and NumisPath main through their existing deployment flows.
-3. Sign into Swish Flip as the verified platform owner, open a saved coin listing and choose Not shown, Coin shop, Premium collection or Display only. Save NumisPath visibility, then open https://numispath.com/shop in an anonymous browser.
-4. Verify an active eBay item opens exactly the existing item number. Confirm hide removes it, premium places it in the premium range and display-only has no eBay link or price. Display-only does **not** end an existing eBay listing; separately end or revise it if you do not wish to sell.
-5. Reconcile an ended or sold eBay listing via existing sync, then reload the catalogue. Buy ranges disappear when canonical inventory is no longer available. Verify private packet/reference images, SKU, cost, inventory IDs, notes and other non-public fields are absent. Confirm non-owner calls to get/set and direct anonymous table queries are denied.
+## Security
+The owner mutation checks the caller's verified JWT, platform-owner RPC, tenant membership, matching saved coin and listing, and uses optimistic revision matching. It changes only the selection key. The selection is signed using the existing server-only key and bound to the item, tenant, owner and listing; arbitrary unsigned user attributes or copied selections on other items are ignored. Public reads check current owner/membership, canonical stock and listing status, and return only enumerated public fields and buyer-selected photographs. The public does not receive inventory IDs, costs, references, private images, signatures or raw attributes.
 
-## Security and limitations
+The shop is deliberately limited to private, sole-member owner workspaces. A workspace member with inventory write permissions could otherwise replay a previously approved signed flag; shared workspaces are excluded on both mutation and public read. A protected metadata field would be required before extending this feature to external editors. Key rotation invalidates old signatures; reselect those coins. The owner should verify the public catalogue after stock edits. No new storage privileges or payment functionality are granted.
 
-- Owner writes require the existing verified owner RPC, tenant membership, same-tenant saved coin item and eBay listing. Public access is limited to one explicit read-only allowlist RPC, including selection UUID distinct from item UUID. No general read policy on inventory.
-- Public records use buyer-facing saved eBay descriptions and prices. Selected public storage photos are restricted to linked media/prepared derivatives, excluding evidence, references and masks; legacy eBay CDN photographs are a conservative fallback. Coins without safe photos show a placeholder.
-- Public availability uses the saved canonical eBay and inventory state, not a live marketplace request. eBay is authoritative for price, availability and checkout. Existing sync is unchanged.
-- Hidden by default; no automatic bulk publish. Selection is not an authenticity, grade or rarity guarantee. Premium means owner-selected, not independently certified.
-- Display-only requires a saved eBay-type listing (draft or ended is allowed) and unsold stock. It is not a way to delist from eBay.
-- Production access, migration application and end-to-end anonymous/owner acceptance must be separately verified. A missing migration is surfaced as an unavailable catalogue rather than a false empty result.
+Source tests are not production deployment evidence. A successful public response is required before reporting the shop live.
