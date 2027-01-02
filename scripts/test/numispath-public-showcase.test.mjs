@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {signSelection,validatedSelection,buyerPhotos,canBuy,publicCoin,showcaseOwner,showcaseCatalogue} from '../../supabase/functions/_shared/numispathShowcase.ts';
+import {signSelection,validatedSelection,buyerPhotos,shopPhotoChoices,canBuy,publicCoin,showcaseOwner,showcaseCatalogue} from '../../supabase/functions/_shared/numispathShowcase.ts';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),secret='disposable-test-signing-key';
 const tenant=id(1),itemId=id(2),listingId=id(3),owner=id(4);
 const image='https://i.ebayimg.com/images/g/coin.jpg',packet='https://iwgaqieyoahmcjfziwga.backend.onspace.ai/storage/v1/object/public/item-images/packet/example.png';
@@ -34,7 +34,7 @@ test('only existing item metadata is written; ownership, membership, stale edits
  const db=fixture();db.owner=false;
  await assert.rejects(showcaseOwner(db,db,owner,body,secret),/Verified owner/);assert.equal(db.updates.length,0);
  db.owner=true;await assert.rejects(showcaseOwner(db,db,id(90),body,secret),/private owner inventory/);
- assert.deepEqual(await showcaseOwner(db,db,owner,{...body,action:'numispath_showcase_get'},secret),{mode:'hidden',sameListing:true,canBuy:true});
+ const state=await showcaseOwner(db,db,owner,{...body,action:'numispath_showcase_get'},secret);assert.equal(state.mode,'hidden');assert.equal(state.sameListing,true);assert.equal(state.canBuy,true);assert.deepEqual(state.photos,[]);assert.equal(state.photoChoices.length,1);
  db.conflict=true;await assert.rejects(showcaseOwner(db,db,owner,body,secret),/Coin changed/);db.conflict=false;
  assert.equal((await showcaseOwner(db,db,owner,body,secret)).mode,'premium');
  db.tables.tenant_memberships.push({id:id(10),tenant_id:tenant,user_id:id(11)});
@@ -62,4 +62,22 @@ test('public handler precedes JWT gate; owner actions occur only after verified 
  const gateway=readFileSync(new URL('../../supabase/functions/swish-commerce/index.ts',import.meta.url),'utf8');
  assert.ok(gateway.indexOf("body.action==='numispath_catalogue'")<gateway.indexOf('client.auth.getUser'));
  assert.ok(gateway.indexOf("body.action==='numispath_showcase_get'")>gateway.indexOf('client.auth.getUser'));
+});
+
+test('shop-only cutouts use saved faces, reject masks/private evidence and do not modify eBay photos',async()=>{
+ const db=fixture(),item=db.tables.items[0],root='https://iwgaqieyoahmcjfziwga.backend.onspace.ai/storage/v1/object/public/item-images/'+tenant+'/';
+ const front=root+'front.jpg',back=root+'back.jpg',cut=root+'studio/user/coins/edge/front/transparent.png',white=root+'studio/user/coins/edge/front/presentation.png',mask=root+'studio/user/coins/edge/front/mask.png',reverse=root+'studio/user/coins/precision/back/transparent.png',privateCut=root+'studio/user/coins/edge/packet/transparent.png';
+ item.media=[front,back,packet];
+ item.attributes={...item.attributes,ebay_listing_media:[front,back],_rapid_photo_roles:[{role:'obverse',original:front},{role:'reverse',original:back},{role:'evidence',original:packet}],_smart_studio_images:{front:{originalUri:front,status:'review',transparentUri:cut,enhancedUri:white,maskUri:mask},back:{originalUri:back,status:'ready',transparentUri:reverse},packet:{originalUri:packet,status:'ready',transparentUri:privateCut}}};
+ const groups=shopPhotoChoices(item);
+ assert.deepEqual(groups.map(g=>g.options.map(o=>o.url)),[[front,cut,white],[back,reverse]]);
+ for(const photos of [[mask,reverse],[privateCut,reverse],[reverse,cut],[cut,cut],['https://i.ebayimg.com/images/unrelated.png',reverse]])await assert.rejects(showcaseOwner(db,db,owner,{...body,photos},secret),/Choose saved photographs/);
+ await showcaseOwner(db,db,owner,{...body,photos:[cut,reverse]},secret);
+ assert.deepEqual((await showcaseCatalogue(db,{},secret))[0].photos,[cut,reverse]);
+ assert.deepEqual(item.attributes.ebay_listing_media,[front,back]);
+ assert.deepEqual(db.tables.listings[0],listing);
+ const signed=item.attributes._numispath_showcase;
+ assert.equal(await validatedSelection({...item,attributes:{...item.attributes,_numispath_showcase:{...signed,photos:[white,reverse]}}},secret),null);
+ delete item.attributes._smart_studio_images.front;
+ assert.deepEqual((await showcaseCatalogue(db,{},secret))[0].photos,[front,back]);
 });
